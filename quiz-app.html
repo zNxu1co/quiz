@@ -1,0 +1,2132 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>刷題卡</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23fbfdfd'/%3E%3Cellipse cx='16' cy='10' rx='10' ry='5' fill='none' stroke='%231f6a8a' stroke-width='2'/%3E%3Cellipse cx='16' cy='22' rx='10' ry='5' fill='%232d3136'/%3E%3C/svg%3E">
+<script>
+/* 在繪製畫面前先套用深淺色，避免載入時閃爍 */
+(function () {
+  var theme = null;
+  try { theme = (JSON.parse(localStorage.getItem('quizapp:v1:prefs')) || {}).theme; } catch (e) { /* 讀不到就跟隨系統 */ }
+  if (theme !== 'light' && theme !== 'dark') {
+    theme = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  document.documentElement.dataset.theme = theme;
+})();
+</script>
+<style>
+/* ==========================================================================
+   設計變數
+   視覺概念：電腦閱卷答案卡。--print 是卡片預印的油墨色，--lead 是 2B 鉛筆塗黑的顏色。
+   ========================================================================== */
+:root {
+  color-scheme: light;
+  --desk: #e4ebee;
+  --paper: #fbfdfd;
+  --paper-2: #f0f5f7;
+  --ink: #1b2931;
+  --ink-2: #51636d;
+  --print: #1f6a8a;
+  --print-line: #bcd2dc;
+  --lead: #2d3136;
+  --on-lead: #ffffff;
+  --ok: #1a7348;
+  --ok-bg: #e3f3ea;
+  --bad: #bb3027;
+  --bad-bg: #fbe9e7;
+  --flag: #b26b00;
+  --flag-bg: #fdf1da;
+  --shadow: 0 1px 0 #cfdbe0, 0 14px 30px -22px #1b293180;
+  --font: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei UI", "Microsoft JhengHei", system-ui, sans-serif;
+  --num: "Bahnschrift", "DIN Alternate", "Roboto Condensed", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --row: 38px; /* 答案卡每列高度，定位黑線也以此對齊 */
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --desk: #131d24;
+  --paper: #1c2932;
+  --paper-2: #24343f;
+  --ink: #e4edf0;
+  --ink-2: #a3b6c0;
+  --print: #86c5de;
+  --print-line: #3b5361;
+  --lead: #e6edf0;
+  --on-lead: #16212a;
+  --ok: #6fd3a2;
+  --ok-bg: #1b3b31;
+  --bad: #ff9b90;
+  --bad-bg: #432a2b;
+  --flag: #f0b95a;
+  --flag-bg: #40351f;
+  --shadow: 0 1px 0 #0b1216, 0 14px 30px -20px #000;
+}
+
+/* ---------- 基礎 ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; min-height: 100vh; background: var(--desk); color: var(--ink);
+  font: 400 16px/1.65 var(--font); overflow-wrap: anywhere;
+}
+h1, h2, h3, p { margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .5; }
+:focus-visible { outline: 3px solid var(--print); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.muted { color: var(--ink-2); }
+.small { font-size: 14px; }
+.num { font-family: var(--num); font-variant-numeric: tabular-nums; }
+.pre { white-space: pre-wrap; }
+.icon { width: 20px; height: 20px; flex: none; display: block; }
+
+/* ---------- 頁首 ---------- */
+.top { display: flex; align-items: center; gap: 4px 8px; max-width: 1120px; margin: 0 auto; padding: 14px 20px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; margin-right: 14px; white-space: nowrap; }
+.brand svg { width: 22px; height: 26px; }
+.top nav { display: flex; gap: 2px; margin-right: auto; }
+.tab {
+  border: 0; background: none; padding: 8px 12px; min-height: 40px; color: var(--ink-2);
+  border-bottom: 3px solid transparent; white-space: nowrap;
+}
+.tab:hover { color: var(--ink); }
+.tab[aria-current], .tab[aria-selected="true"] { color: var(--ink); font-weight: 700; border-bottom-color: var(--lead); }
+
+/* ---------- 按鈕 ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 8px 16px;
+  border: 1.5px solid var(--print-line); border-radius: 6px; background: var(--paper); text-align: center;
+}
+.btn:hover:not(:disabled) { border-color: var(--print); }
+.btn--main { background: var(--lead); border-color: var(--lead); color: var(--on-lead); font-weight: 700; padding-inline: 24px; }
+.btn--main:hover:not(:disabled) { border-color: var(--lead); opacity: .88; }
+.btn--danger { color: var(--bad); }
+.btn--danger:hover:not(:disabled) { border-color: var(--bad); }
+.btn--plain { border-color: transparent; background: none; }
+.btn--icon { padding: 8px; width: 42px; }
+.btn--small { min-height: 36px; padding: 5px 12px; font-size: 14px; }
+.btn.is-star { color: var(--flag); }
+.btn.is-star .icon { fill: currentColor; }
+.btn.is-flag { color: var(--flag); background: var(--flag-bg); border-color: var(--flag); }
+
+/* ---------- 版面 ---------- */
+main { max-width: 1120px; margin: 0 auto; padding: 8px 20px 60px; }
+.narrow { max-width: 860px; margin: 0 auto; }
+.paper { background: var(--paper); border-radius: 4px; box-shadow: var(--shadow); }
+.notice {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 16px; padding: 12px 16px;
+  background: var(--flag-bg); border-left: 5px solid var(--flag); border-radius: 4px;
+}
+.notice > :first-child { flex: 1 1 260px; }
+.empty { padding: 48px 24px; text-align: center; }
+.empty .btns { justify-content: center; margin-top: 20px; }
+.btns { display: flex; flex-wrap: wrap; gap: 10px; }
+
+/* ---------- 橢圓塗格（整個介面的共用語彙） ---------- */
+.bub {
+  flex: none; display: inline-grid; place-items: center; width: 40px; height: 26px; border: 1.75px solid var(--print);
+  border-radius: 50%; color: var(--print); background: var(--paper);
+  font: 600 15px/1 var(--num); font-variant-numeric: tabular-nums;
+}
+.bub--s { width: 28px; height: 18px; }
+
+/* ---------- 設定頁 ---------- */
+.bank-head { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 16px; margin: 12px 0 18px; }
+.bank-head label { flex: 1 1 320px; min-width: 0; }
+.bank-select {
+  display: block; width: 100%; padding: 4px 8px 4px 0; border: 0; border-bottom: 2px solid var(--print-line); border-radius: 0;
+  background: transparent; font-weight: 700; font-size: clamp(22px, 4vw, 30px); line-height: 1.4; text-overflow: ellipsis;
+}
+.bank-select option { background: var(--paper); color: var(--ink); font-size: 16px; }
+.field { display: grid; grid-template-columns: 128px 1fr; gap: 8px 24px; padding: 20px 28px; border: 0; margin: 0; min-width: 0; }
+.field + .field { border-top: 1px solid var(--print-line); }
+.field > h2 { font-size: 16px; line-height: 26px; color: var(--print); }
+.stack { display: grid; gap: 14px; min-width: 0; }
+.picks { display: flex; flex-wrap: wrap; gap: 12px 28px; }
+.pick { display: inline-flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.pick .bub { margin-top: 4px; }
+.pick input:checked + .bub { background: var(--lead); border-color: var(--lead); }
+.pick input:focus-visible + .bub, .chip input:focus-visible + span, .switch input:focus-visible + i { outline: 3px solid var(--print); outline-offset: 2px; }
+.pick input:checked ~ span b { font-weight: 700; }
+.pick b { font-weight: 400; }
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 28px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { cursor: pointer; }
+.chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.chip input + span { display: block; padding: 4px 12px; border: 1.5px solid var(--print-line); border-radius: 4px; font-size: 15px; }
+.chip:hover input + span { border-color: var(--print); }
+.chip input:checked + span { background: var(--lead); border-color: var(--lead); color: var(--on-lead); }
+.switch { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch i { flex: none; width: 40px; height: 22px; margin-top: 2px; border-radius: 11px; border: 1.75px solid var(--print); position: relative; }
+.switch i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 12.5px; height: 12.5px; border-radius: 50%; background: var(--print); transition: transform .15s; }
+.switch input:checked + i { background: var(--lead); border-color: var(--lead); }
+.switch input:checked + i::after { transform: translateX(18px); background: var(--on-lead); }
+.inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.input {
+  width: 100%; padding: 8px 12px; min-height: 42px; border: 1.5px solid var(--print-line); border-radius: 6px; background: var(--paper);
+}
+.input--n { width: 96px; font-family: var(--num); font-variant-numeric: tabular-nums; }
+.start { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 16px 28px; background: var(--paper-2); border-top: 2px solid var(--print); border-radius: 0 0 4px 4px; }
+.start .btn { min-width: 160px; }
+
+/* ---------- 題庫管理 ---------- */
+.page-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin: 12px 0 16px; }
+.page-head h1 { font-size: 26px; }
+.bank { display: grid; grid-template-columns: 1fr auto; gap: 8px 20px; align-items: center; padding: 18px 24px; }
+.bank + .bank { border-top: 1px solid var(--print-line); }
+.bank h2 { font-size: 18px; }
+.bank .now { margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--print); border: 1px solid var(--print); border-radius: 3px; padding: 1px 6px; white-space: nowrap; }
+.backup { margin-top: 24px; padding: 20px 24px; }
+.backup h2 { font-size: 18px; margin-bottom: 4px; }
+.backup .btns { margin-top: 14px; }
+
+/* ---------- 測驗紀錄 ---------- */
+.bank.hist { grid-template-columns: 92px 1fr auto; }
+.hist-score { white-space: nowrap; font-size: 38px; line-height: 1; font-weight: 700; }
+.hist-score small { font: 400 14px var(--font); margin-left: 3px; }
+.hist-filter { margin-bottom: 14px; }
+.hist-filter .input { width: auto; max-width: 100%; }
+.hist-foot { justify-content: flex-end; margin-top: 12px; }
+
+/* ---------- 作答頁 ---------- */
+.quiz { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+.quiz-bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.quiz-bar .pos { font-size: 18px; margin-right: auto; }
+.quiz-bar .pos b { font-size: 26px; }
+.clock { font-size: 22px; min-width: 74px; text-align: right; }
+.clock.is-low { color: var(--bad); font-weight: 700; }
+.q { padding: 26px 30px 22px; }
+.q-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 14px; color: var(--ink-2); }
+.q-meta .kind { color: var(--print); font-weight: 700; }
+.q-tools { margin-left: auto; display: flex; gap: 4px; }
+.q-text { margin: 10px 0 22px; font-size: clamp(18px, 2.4vw, 21px); line-height: 1.6; font-weight: 700; white-space: pre-wrap; max-width: 40em; }
+.opts { display: grid; gap: 8px; }
+.opt {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: start; width: 100%; padding: 12px 14px; text-align: left;
+  background: transparent; border: 1.5px solid var(--print-line); border-radius: 6px; min-height: 52px;
+}
+button.opt:hover:not(:disabled) { border-color: var(--print); background: var(--paper-2); }
+.opt:disabled { opacity: 1; cursor: default; }
+.opt .txt { white-space: pre-wrap; }
+.opt .mark { font-size: 14px; font-weight: 700; white-space: nowrap; line-height: 26px; }
+.opt.is-on { border-color: var(--lead); background: var(--paper-2); }
+.opt.is-on .bub { background: var(--lead); border-color: var(--lead); color: var(--on-lead); }
+.opt.is-ok { border-color: var(--ok); background: var(--ok-bg); }
+.opt.is-ok .bub { border-color: var(--ok); color: var(--ok); background: var(--paper); }
+.opt.is-ok.is-on .bub { background: var(--ok); color: var(--paper); }
+.opt.is-ok .mark { color: var(--ok); }
+.opt.is-bad { border-color: var(--bad); background: var(--bad-bg); }
+.opt.is-bad .bub { background: var(--bad); border-color: var(--bad); color: var(--paper); }
+.opt.is-bad .mark { color: var(--bad); }
+.fb { margin-top: 18px; padding-left: 16px; border-left: 5px solid var(--ink-2); scroll-margin-bottom: 90px; }
+.fb b { display: block; font-size: 18px; }
+.fb.ok { border-color: var(--ok); } .fb.ok b { color: var(--ok); }
+.fb.bad { border-color: var(--bad); } .fb.bad b { color: var(--bad); }
+.fb p { white-space: pre-wrap; max-width: 44em; margin-top: 4px; }
+.steps { display: flex; gap: 10px; justify-content: space-between; margin-top: 24px; }
+.steps .btn--main { min-width: 160px; }
+.keys { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; padding: 0 4px; font-size: 13px; color: var(--ink-2); }
+kbd { display: inline-block; min-width: 22px; padding: 1px 6px; margin-right: 2px; border: 1px solid var(--print-line); border-bottom-width: 2px; border-radius: 4px; background: var(--paper); font: 13px/1.4 var(--num); text-align: center; color: var(--ink); }
+
+/* ---------- 答案卡（題號導覽） ---------- */
+.card { padding: 18px 0 18px 18px; position: sticky; top: 16px; }
+.card-head { display: flex; justify-content: space-between; align-items: center; padding-right: 18px; margin-bottom: 8px; }
+.card-head h2 { font-size: 16px; color: var(--print); }
+.card-scroll { max-height: min(52vh, 456px); overflow-y: auto; }
+.grid { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: var(--row); padding-right: 36px; }
+/* 右側定位黑線：每一列題號對齊一條 */
+.grid::after {
+  content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 18px;
+  background: repeating-linear-gradient(to bottom, transparent 0 16px, var(--lead) 16px 22px, transparent 22px var(--row));
+}
+.cell { border: 0; background: none; padding: 0; display: grid; place-items: center; position: relative; }
+.cell .bub { width: 36px; height: 24px; font-size: 14px; }
+.cell:hover .bub { border-width: 2.5px; }
+.cell.done .bub { background: var(--lead); border-color: var(--lead); color: var(--on-lead); }
+.cell.ok .bub { background: var(--ok); border-color: var(--ok); color: var(--paper); }
+.cell.bad .bub { background: var(--bad); border-color: var(--bad); color: var(--paper); }
+.cell.cur .bub { outline: 2.5px solid var(--print); outline-offset: 2px; }
+.cell.flag::before { content: ""; position: absolute; z-index: 1; right: 3px; top: 3px; width: 11px; height: 11px; border-radius: 50%; background: var(--flag); border: 2px solid var(--paper); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 12px 18px 0 0; font-size: 13px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 18px; height: 12px; border-radius: 50%; border: 1.5px solid var(--print); }
+.legend .done { background: var(--lead); border-color: var(--lead); }
+.legend .ok { background: var(--ok); border-color: var(--ok); }
+.legend .bad { background: var(--bad); border-color: var(--bad); }
+.legend .flag { width: 10px; height: 10px; background: var(--flag); border: 0; }
+.card > .btns { margin: 16px 18px 0 0; }
+.card > .btns .btn { flex: 1; }
+.card-toggle { display: none; }
+
+/* ---------- 結算頁 ---------- */
+.result { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; margin-bottom: 24px; }
+.score { padding: 26px 30px; }
+.score h1 { font-size: 18px; color: var(--ink-2); font-weight: 400; }
+.score .big { font-size: clamp(64px, 12vw, 104px); line-height: 1.05; font-weight: 700; }
+.score .big small { font: 400 20px var(--font); margin-left: 6px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 14px; margin: 18px 0 22px; padding-top: 16px; border-top: 1px solid var(--print-line); }
+.facts dt { font-size: 14px; color: var(--ink-2); }
+.facts dd { margin: 0; font-size: 22px; }
+.review-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin-bottom: 12px; }
+.review-head h2 { font-size: 20px; }
+.review { display: grid; gap: 14px; }
+.review .q { scroll-margin-top: 12px; }
+.review .q-text { font-size: 18px; margin-bottom: 14px; }
+.review .opt { padding: 8px 12px; min-height: 0; }
+.verdict { font-weight: 700; }
+.verdict.ok { color: var(--ok); } .verdict.bad { color: var(--bad); }
+
+/* ---------- 對話框 ---------- */
+dialog {
+  width: min(480px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); padding: 0; border: 0; border-radius: 8px;
+  background: var(--paper); color: var(--ink); box-shadow: 0 30px 80px -20px #0009; overflow: auto;
+}
+dialog.wide { width: min(820px, calc(100vw - 24px)); }
+dialog::backdrop { background: #0d171dB0; }
+.dlg { padding: 24px 26px; }
+.dlg h2 { font-size: 20px; margin-bottom: 10px; }
+.dlg-foot { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; position: sticky; bottom: 0; margin: 8px -26px -24px; padding: 14px 26px 22px; background: var(--paper); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--print-line); margin-bottom: 16px; }
+.drop { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 16px; border: 2px dashed var(--print-line); border-radius: 6px; margin-bottom: 12px; }
+.drop.is-over { border-color: var(--print); background: var(--paper-2); }
+textarea.input { min-height: 150px; resize: vertical; font: 14px/1.5 ui-monospace, Consolas, "Microsoft JhengHei", monospace; white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+.report { margin-top: 14px; padding: 12px 16px; border-left: 5px solid var(--print); background: var(--paper-2); border-radius: 4px; }
+.report.bad { border-color: var(--bad); }
+.report ul { margin: 6px 0 0; padding-left: 20px; max-height: 190px; overflow: auto; font-size: 15px; }
+.report .e::marker { color: var(--bad); } .report .w { color: var(--ink-2); }
+.helper { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--print-line); }
+.helper p { flex: 1 1 280px; }
+.cols { width: 100%; border-collapse: collapse; font-size: 14px; margin: 8px 0 12px; }
+.cols th, .cols td { border: 1px solid var(--print-line); padding: 5px 9px; text-align: left; vertical-align: top; }
+.cols th { white-space: nowrap; color: var(--print); }
+details > summary { cursor: pointer; color: var(--print); padding: 4px 0; }
+.form-row { display: grid; gap: 4px; margin-top: 14px; }
+
+/* ---------- 提示訊息 ---------- */
+#toasts { position: fixed; z-index: 50; left: 50%; bottom: 84px; translate: -50% 0; display: grid; gap: 8px; width: min(440px, calc(100vw - 32px)); pointer-events: none; border: 0; padding: 0; margin: 0; background: none; inset: auto auto 84px 50%; overflow: visible; }
+.toast { padding: 10px 16px; border-radius: 6px; background: var(--lead); color: var(--on-lead); box-shadow: 0 8px 24px -8px #0008; text-align: center; }
+.toast.bad { background: var(--bad); color: var(--paper); }
+
+/* ---------- 手機版 ---------- */
+@media (max-width: 900px) {
+  .quiz, .result { grid-template-columns: minmax(0, 1fr); }
+  .card { position: static; }
+  .card-toggle { display: inline-flex; }
+  .quiz .card.is-closed .card-body { display: none; }
+  .quiz .card.is-closed .card-head { margin-bottom: 0; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); }
+}
+@media (max-width: 640px) {
+  main { padding: 4px 12px 40px; }
+  .top { flex-wrap: wrap; padding: 10px 12px; }
+  .brand { margin-right: auto; }
+  .top nav { order: 3; width: 100%; margin: 0; }
+  .field { grid-template-columns: 1fr; padding: 18px; }
+  .modes { grid-template-columns: 1fr; }
+  .start { padding: 12px 18px; }
+  .start .btn { flex: 1; }
+  .bank { grid-template-columns: 1fr; padding: 16px 18px; }
+  .bank.hist { grid-template-columns: 76px 1fr; }
+  .hist-score { font-size: 30px; }
+  .hist .btns { grid-column: 2; }
+  .q { padding: 18px 16px; }
+  .score { padding: 20px 18px; }
+  .opt { gap: 10px; padding: 12px 10px; }
+  .steps { position: sticky; bottom: 0; z-index: 2; margin: 20px -16px -18px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--print-line); }
+  .steps .btn { flex: 1; min-width: 0; }
+  .steps .btn--main { flex: 2; min-width: 0; }
+  .dlg { padding: 18px 16px; }
+  .dlg-foot { margin: 8px -16px -18px; padding: 12px 16px 16px; }
+  .dlg-foot .btn { flex: 1 1 auto; }
+}
+@media (max-width: 900px), (pointer: coarse) { .keys { display: none; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<header class="top" id="top"></header>
+<main id="app"><noscript>這個網頁需要開啟 JavaScript 才能使用。</noscript></main>
+<div id="toasts" popover="manual" role="status"></div>
+<div id="live" class="sr" aria-live="polite"></div>
+
+<!-- 「複製 AI 轉檔 Prompt」按鈕的內容。瀏覽器不會執行 text/plain，內文照原樣複製 -->
+<script type="text/plain" id="ai-prompt">
+你是一位專業的題庫整理與結構化轉換專家。請將我接下來提供的文字內容（可能是考古題、講義、PDF 複製文字或個人筆記），精準轉換為符合以下規格的 **JSON 題庫**。
+
+## 一、運作模式（請自動判斷）
+1. **轉檔模式（內容已包含題目與選項）**：
+   - 忠實保留原題意、選項與官方答案，**不要**擅自改寫成不同題目。
+   - 若來源是 PDF 複製文字，請自動清除頁首、頁尾、頁碼、浮水印與不正常的斷行；若答案集中在文末解答區，請正確配對回每一題。
+   - 若原始資料**缺少某題的答案**，請依專業知識推論最合理答案，並在該題 `explanation` 開頭加上 `【AI 推論答案】`。
+2. **出題模式（內容為純筆記、重點或講義）**：
+   - 根據內容的核心觀念，產生高品質練習題（除非我另有指定，否則預設產生 10～15 題，並視內容混合單選、多選與是非題）。
+   - 誘答選項（干擾項）必須合理且長度接近，避免明顯荒謬的選項，並平均分散正確答案的位置。
+
+## 二、嚴格 JSON 輸出結構
+```json
+{
+  "title": "根據內容自動命名的簡短題庫標題",
+  "questions": [
+    {
+      "id": "q_1",
+      "type": "single",
+      "question": "題目內容（需要換行時請使用 \\n）",
+      "options": [
+        { "id": "a", "text": "選項文字", "isCorrect": false },
+        { "id": "b", "text": "正確選項文字", "isCorrect": true },
+        { "id": "c", "text": "以上皆是", "isCorrect": false, "pinLast": true }
+      ],
+      "explanation": "簡明扼要的詳解說明",
+      "tags": ["章節或主題", "難度或考點"]
+    }
+  ]
+}
+```
+
+## 三、欄位與品質規則
+1. **`id` 編號**：題目依序使用 `"q_1"`, `"q_2"`, `"q_3"`...；若我要求續接前一批題目，請接續指定的起始編號。選項 `id` 一律使用小寫英文字母 `"a"`, `"b"`, `"c"`, `"d"`...。
+2. **`type` 題型判定**：
+   - `"single"`：單選題，且恰好只有 1 個選項的 `isCorrect` 為 `true`。
+   - `"multiple"`：多選題，通常有 2 個以上選項的 `isCorrect` 為 `true`（若原題註明為多選區段但僅 1 個正解，仍維持 `"multiple"`）。
+   - `"boolean"`：是非題，`options` 固定只有 2 個選項，文字請依原題習慣統一使用 `"是"` / `"否"` 或 `"正確"` / `"錯誤"`，恰好 1 個 `isCorrect` 為 `true`。
+3. **選項文字清理**：
+   - **務必移除**選項開頭的編號或符號前綴（如 `A.`、`(A)`、`A、`、`①`、`1.`、`[ ]`），只保留純選項文字。
+   - **禁止**只填寫 `"A"` 或 `"B"` 這類空泛內容作為答案引用，所有對錯狀態一律由每個選項物件的 `"isCorrect": true / false` 表達。
+4. **`pinLast` 自動標記規則（打亂選項防呆）**：
+   - 凡是選項內容具備總結性或位置相依性，**必須加上 `"pinLast": true`**，常見關鍵字包含：
+     - 中文：`以上皆是`、`以上皆非`、`皆是`、`皆非`、`以上皆正確`、`以上皆錯誤`、`以上均是`、`以上均非`、`兩者皆是`、`兩者皆非`、`以上選項皆對`、`以上皆可`、`皆無`、`無`（作為最後一項否定選項時）
+     - 英文：`All of the above`、`None of the above`、`Both A and B`、`All of these`
+     - 若選項引用到其他選項代號（例如：`只有 A 與 B 正確`），請一併加上 `"pinLast": true`，並在該題 `explanation` 末尾註明：`（註：選項含代號參照，建議作答時關閉「打亂選項」）`。
+   - 一般獨立選項**不要**輸出 `"pinLast": false`，直接省略該屬性即可，以保持 JSON 精簡。
+5. **`explanation` 詳解**：
+   - 原文已有詳解時完整保留並整理通順。
+   - 原文無詳解時，請補上 1～3 句精準的解析（說明為何該選項正確，必要時點出關鍵易錯點）；若無法判斷，保留空字串 `""`。
+6. **`tags` 標籤**：每題給予 1～2 個簡短、一致的主題標籤（例如 `["勞動法規", "基礎"]`），方便後續篩選。若為單一主題，可全份共用統一的主題名稱。
+
+## 四、輸出格式要求（非常重要）
+- **只輸出一個合法的 ```json 程式碼區塊**，區塊前後不要加上任何寒暄、說明文字或結語。
+- 確保符合嚴格 JSON 語法：全部使用雙引號 `"`、字串內的雙引號須跳脫為 `\"`、換行須寫成 `\n`、**不可出現尾隨逗號（trailing comma）**、**不可包含註解（`//` 或 `/* */`）**。
+- 如果題目數量眾多，請完整輸出直到該批結束，絕對不要用 `...` 或 `// 其餘略` 省略任何題目。
+
+---
+以下是我的來源資料（可選填補充需求，例如：只取 20 題／難度偏難／從 q_31 開始編號）：
+
+</script>
+
+<script>
+(() => {
+'use strict';
+
+/* ==========================================================================
+   0. 共用工具
+   ========================================================================== */
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = (prefix) => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const letter = (i) => String.fromCharCode(65 + i);
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const TYPE_NAME = { single: '單選題', multiple: '多選題', boolean: '是非題' };
+
+/** Fisher–Yates 洗牌，回傳新陣列 */
+function shuffle(list) {
+  const a = list.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/** 題目內容的指紋（FNV-1a）。測驗紀錄用它確認題庫裡的題目仍是當時作答的版本 */
+function fingerprint(q) {
+  const text = JSON.stringify([q.type, q.question, q.options.map((o) => [o.id, o.text, o.isCorrect])]);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+}
+
+/** 毫秒轉 m:ss 或 h:mm:ss */
+function clock(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  const p = (n) => String(n).padStart(2, '0');
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? `${h}:${p(m)}:${p(s % 60)}` : `${m}:${p(s % 60)}`;
+}
+
+/* ==========================================================================
+   1. 資料層 Storage
+   鍵值配置（皆以 quizapp:v1: 開頭）
+     prefs       偏好設定（深淺色、出題設定）
+     index       題庫清單與目前題庫
+     bank:<id>   題庫內容
+     rec:<id>    錯題（含次數）與收藏
+     prog:<id>   未完成的作答進度
+     hist:<id>   測驗紀錄，每次作答一筆；只存作答結果與題目指紋，不存題目內容
+   所有讀寫都有 try/catch；寫入失敗會透過 onError 通知，不會中斷程式。
+   ========================================================================== */
+const Storage = (() => {
+  const P = 'quizapp:v1:';
+  let onError = () => {};
+
+  // 瀏覽器封鎖 localStorage 時改用記憶體，讓使用者仍可作答
+  const memory = new Map();
+  let ls = null;
+  try { ls = window.localStorage; void ls.length; } catch { ls = null; }
+  const persistent = !!ls;
+  const be = ls || {
+    getItem: (k) => (memory.has(k) ? memory.get(k) : null),
+    setItem: (k, v) => void memory.set(k, v),
+    removeItem: (k) => void memory.delete(k),
+    key: (i) => [...memory.keys()][i] ?? null,
+    get length() { return memory.size; },
+  };
+
+  const rawGet = (k) => { try { return be.getItem(P + k); } catch { return null; } };
+  const remove = (k) => { try { be.removeItem(P + k); } catch { /* 移除失敗不影響使用 */ } };
+  const keys = () => {
+    const out = [];
+    try {
+      for (let i = 0; i < be.length; i++) {
+        const k = be.key(i);
+        if (k && k.startsWith(P)) out.push(k.slice(P.length));
+      }
+    } catch { /* 無法列舉就當作沒有資料 */ }
+    return out;
+  };
+
+  /** 讀取 JSON；不存在或損毀時回傳 null */
+  function read(k) {
+    const raw = rawGet(k);
+    if (raw == null) return null;
+    try { return JSON.parse(raw); } catch (e) { console.warn('[刷題卡] 資料損毀：', k, e); return null; }
+  }
+
+  function rawSet(k, text) {
+    try { be.setItem(P + k, text); return true; } catch (e) {
+      const full = e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22);
+      onError(full ? '瀏覽器儲存空間不足，這次變更沒有存檔。請先匯出備份，再刪除不用的題庫。' : '無法寫入瀏覽器儲存空間，這次變更沒有存檔。');
+      return false;
+    }
+  }
+  const write = (k, v) => rawSet(k, JSON.stringify(v));
+
+  /* ---- 題庫清單 ---- */
+  /** 回傳 {banks:[{id,title,count}], activeId}；從未使用過時回傳 null */
+  function getIndex() {
+    const raw = rawGet('index');
+    const idx = read('index');
+    if (isObj(idx) && Array.isArray(idx.banks)) {
+      const banks = idx.banks.filter((b) => isObj(b) && typeof b.id === 'string')
+        .map((b) => ({ id: b.id, title: String(b.title || '未命名題庫'), count: Number(b.count) || 0 }));
+      const activeId = banks.some((b) => b.id === idx.activeId) ? idx.activeId : (banks[0]?.id ?? null);
+      return { banks, activeId };
+    }
+    // 清單遺失或損毀：掃描現有題庫內容重建
+    const ids = keys().filter((k) => k.startsWith('bank:')).map((k) => k.slice(5));
+    if (raw == null && !ids.length) return null;
+    const banks = ids.map((id) => {
+      const b = read('bank:' + id);
+      return { id, title: String(b?.title || '未命名題庫'), count: Array.isArray(b?.questions) ? b.questions.length : 0 };
+    });
+    const rebuilt = { banks, activeId: banks[0]?.id ?? null };
+    write('index', rebuilt);
+    return rebuilt;
+  }
+  const index = () => getIndex() || { banks: [], activeId: null };
+
+  function setActive(id) { const idx = index(); idx.activeId = id; return write('index', idx); }
+
+  /** 讀取題庫並重新驗證；內容損毀時回傳 null */
+  function getBank(id) {
+    const data = read('bank:' + id);
+    if (!isObj(data)) return null;
+    const res = Parser.fromData(data);
+    return res.questions.length ? { id, title: String(data.title || '未命名題庫'), questions: res.questions } : null;
+  }
+
+  function addBank({ title, questions }) {
+    const id = uid('b_');
+    const idx = index(); // 必須先讀清單：清單不存在時會掃描題庫重建，後讀會把新題庫重複登記
+    if (!write('bank:' + id, { title, questions })) return null;
+    idx.banks.push({ id, title, count: questions.length });
+    idx.activeId = id;
+    if (!write('index', idx)) { remove('bank:' + id); return null; }
+    return id;
+  }
+
+  function renameBank(id, title) {
+    const data = read('bank:' + id), idx = index(), item = idx.banks.find((b) => b.id === id);
+    if (!item) return false;
+    item.title = title;
+    if (isObj(data) && !write('bank:' + id, { ...data, title })) return false;
+    return write('index', idx);
+  }
+
+  function deleteBank(id) {
+    const idx = index();
+    idx.banks = idx.banks.filter((b) => b.id !== id);
+    if (idx.activeId === id) idx.activeId = idx.banks[0]?.id ?? null;
+    ['bank:', 'rec:', 'prog:'].forEach((p) => remove(p + id));
+    return write('index', idx);
+  }
+
+  /* ---- 錯題與收藏 ---- */
+  /** 整理成 {wrong:{題目id:{count,last}}, stars:Set}；wrong 無原型，避免 id 撞到內建屬性 */
+  function cleanRec(data) {
+    const wrong = Object.create(null);
+    if (isObj(data?.wrong)) {
+      for (const [qid, v] of Object.entries(data.wrong)) {
+        const count = Math.floor(Number(isObj(v) ? v.count : v));
+        if (count > 0) wrong[qid] = { count, last: Number(v?.last) || 0 };
+      }
+    }
+    const stars = new Set(Array.isArray(data?.stars) ? data.stars.filter((s) => typeof s === 'string') : []);
+    return { wrong, stars };
+  }
+  const getRec = (id) => cleanRec(read('rec:' + id));
+  const saveRec = (id, rec) => write('rec:' + id, { wrong: rec.wrong, stars: [...rec.stars] });
+
+  /* ---- 測驗紀錄 ---- */
+  /** 驗證並整理一筆紀錄；格式不對時回傳 null。答對題數等統計一律由 items 計算，不採用檔案內的數字 */
+  function cleanAttempt(a) {
+    if (!isObj(a) || typeof a.id !== 'string' || !a.id || !(Number(a.at) > 0) || isNaN(new Date(Number(a.at)))) return null;
+    if (!['practice', 'exam'].includes(a.mode) || !Array.isArray(a.items) || !a.items.length) return null;
+    const strings = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string');
+    const items = [];
+    for (const it of a.items) {
+      if (!isObj(it) || typeof it.qid !== 'string' || !strings(it.order) || !strings(it.selected)) return null;
+      if (![true, false, null].includes(it.correct) || !it.selected.every((id) => it.order.includes(id))) return null;
+      items.push({ qid: it.qid, h: String(it.h || ''), order: it.order, selected: it.selected, correct: it.correct, ...(it.flagged === true && { flagged: true }) });
+    }
+    return {
+      id: a.id, at: Number(a.at), bankId: String(a.bankId || ''), bankTitle: String(a.bankTitle || '未命名題庫'), mode: a.mode,
+      source: ['wrong', 'star', 'retry'].includes(a.source) ? a.source : 'all',
+      elapsedMs: Math.max(0, Number(a.elapsedMs) || 0), durationMs: Math.max(0, Number(a.durationMs) || 0), items,
+    };
+  }
+  const saveAttempt = (a) => write('hist:' + a.id, a);
+  const deleteAttempt = (id) => remove('hist:' + id);
+  const hasAttempt = (id) => rawGet('hist:' + id) != null;
+  const attemptKeys = () => keys().filter((k) => k.startsWith('hist:'));
+  /** 所有紀錄，最新的在前；損毀的紀錄會略過 */
+  const getAttempts = () => attemptKeys().map((k) => cleanAttempt(read(k))).filter(Boolean).sort((a, b) => b.at - a.at);
+
+  const isHistory = (d) => isObj(d) && d.kind === 'history' && Array.isArray(d.records);
+  const exportHistory = () => ({ app: 'quiz-app', kind: 'history', version: 1, exportedAt: new Date().toISOString(), records: getAttempts() });
+  /** 匯入紀錄：已有的（id 相同）略過；空間不足時全部撤回 */
+  function importHistory(data) {
+    const added = [];
+    let same = 0, invalid = 0;
+    for (const rec of data.records) {
+      const a = cleanAttempt(rec);
+      if (!a) invalid++;
+      else if (hasAttempt(a.id)) same++;
+      else if (saveAttempt(a)) added.push(a.id);
+      else { added.forEach(deleteAttempt); return { ok: false, added: 0, same, invalid }; }
+    }
+    return { ok: true, added: added.length, same, invalid };
+  }
+
+  /* ---- 備份與還原 ---- */
+  function exportAll() {
+    const idx = index(), banks = [], broken = [];
+    for (const { id, title } of idx.banks) {
+      const b = getBank(id);
+      if (!b) { broken.push(title); continue; }
+      const rec = getRec(id);
+      banks.push({ ...b, wrong: rec.wrong, stars: [...rec.stars] });
+    }
+    return { data: { app: 'quiz-app', kind: 'backup', version: 2, exportedAt: new Date().toISOString(), activeId: idx.activeId, prefs: read('prefs') || {}, banks, history: getAttempts() }, broken };
+  }
+
+  const isBackup = (d) => isObj(d) && d.kind === 'backup' && Array.isArray(d.banks);
+
+  /**
+   * 還原備份。mode: 'merge' 保留其他題庫，同一份題庫以備份為準；'replace' 清空後還原。
+   * 任何一步寫入失敗都會回復到還原前的狀態。
+   */
+  function restore(data, mode) {
+    const banks = [], problems = [];
+    data.banks.forEach((b, i) => {
+      const title = String(b?.title || `第 ${i + 1} 份題庫`);
+      const res = isObj(b) ? Parser.fromData(b) : { questions: [], errors: [] };
+      if (!res.questions.length) { problems.push(`「${title}」沒有可用的題目，已略過`); return; }
+      if (res.errors.length) problems.push(`「${title}」有 ${res.errors.length} 題格式有誤，已略過`);
+      const id = typeof b.id === 'string' && b.id && !banks.some((x) => x.id === b.id) ? b.id : uid('b_');
+      banks.push({ id, title, questions: res.questions, rec: cleanRec(b) });
+    });
+    if (!banks.length) return { ok: false, count: 0, problems: ['備份檔裡沒有可還原的題庫', ...problems] };
+    const hasHistory = Array.isArray(data.history); // 舊版備份沒有測驗紀錄
+    const history = (hasHistory ? data.history : []).map(cleanAttempt).filter(Boolean);
+    if (hasHistory && history.length < data.history.length) problems.push(`有 ${data.history.length - history.length} 筆測驗紀錄格式有誤，已略過`);
+
+    const snapshot = keys().map((k) => [k, rawGet(k)]);
+    const idx = mode === 'replace' ? { banks: [], activeId: null } : index();
+    if (mode === 'replace') keys().filter((k) => k !== 'prefs' && (hasHistory || !k.startsWith('hist:'))).forEach(remove);
+
+    const ok = banks.every((b) => {
+      remove('prog:' + b.id); // 題目可能已不同，舊進度不再適用
+      const entry = { id: b.id, title: b.title, count: b.questions.length };
+      const at = idx.banks.findIndex((x) => x.id === b.id);
+      if (at < 0) idx.banks.push(entry); else idx.banks[at] = entry;
+      return write('bank:' + b.id, { title: b.title, questions: b.questions }) && saveRec(b.id, b.rec);
+    }) && history.every((a) => hasAttempt(a.id) || saveAttempt(a));
+    if (mode === 'replace' || !idx.activeId) idx.activeId = banks.some((b) => b.id === data.activeId) ? data.activeId : banks[0].id;
+    if (ok && write('index', idx)) return { ok: true, count: banks.length, history: history.length, problems };
+
+    keys().forEach(remove);
+    snapshot.forEach(([k, v]) => rawSet(k, v));
+    return { ok: false, count: 0, problems: ['儲存空間不足，已保留原本的資料'] };
+  }
+
+  return {
+    persistent, read, write, remove, getIndex, setActive, getBank, addBank, renameBank, deleteBank, getRec, saveRec,
+    exportAll, isBackup, restore, getAttempts, saveAttempt, deleteAttempt, isHistory, exportHistory, importHistory,
+    getProgress: (id) => read('prog:' + id),
+    saveProgress: (id, s) => write('prog:' + id, s),
+    clearProgress: (id) => remove('prog:' + id),
+    usedKB: () => Math.ceil(keys().reduce((n, k) => n + k.length + P.length + (rawGet(k) || '').length, 0) * 2 / 1024),
+    set onError(fn) { onError = fn; },
+  };
+})();
+
+/* ==========================================================================
+   2. 解析層 Parser
+   所有入口都回傳同一種結果：
+     { title, questions, errors:[訊息], warnings:[訊息], total, backup? }
+   ========================================================================== */
+const Parser = (() => {
+  /** 未指定 pinLast 時，整句等於下列文字的選項會自動固定在最後 */
+  const PIN_TEXT = new Set([
+    '以上皆是', '以上皆非', '皆是', '皆非', '以上皆正確', '以上皆錯誤', '以上均是', '以上均非', '兩者皆是', '兩者皆非',
+    '以上選項皆對', '以上皆可', '以上皆無', '皆無', '以上皆非上述',
+    'all of the above', 'none of the above', 'both a and b', 'all of these', 'none of these',
+  ]);
+  const EDGES = /^[\s。.！!？?，,、；;：:（）()「」"']+|[\s。.！!？?，,、；;：:（）()「」"']+$/g;
+  /** 去除前後空白與標點後整句比對，避免「貓狗皆是哺乳類」這類選項被誤判 */
+  const isPinText = (text) => PIN_TEXT.has(text.replace(EDGES, '').replace(/\s+/g, ' ').toLowerCase());
+  const TYPE_ALIAS = {
+    single: 'single', 單選: 'single', 單選題: 'single', 選擇題: 'single',
+    multiple: 'multiple', multi: 'multiple', 多選: 'multiple', 多選題: 'multiple', 複選: 'multiple', 複選題: 'multiple',
+    boolean: 'boolean', bool: 'boolean', 是非: 'boolean', 是非題: 'boolean', truefalse: 'boolean',
+  };
+  const norm = (s) => String(s ?? '').normalize('NFKC').trim();
+  const asText = (v) => (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v).trim() : '');
+  const splitTags = (s) => [...new Set(String(s).split(/[,，;；、\n]/).map((t) => t.trim()).filter(Boolean))];
+  const readType = (v) => TYPE_ALIAS[norm(v).toLowerCase().replace(/[\s/_-]/g, '')];
+
+  /** 驗證並整理單一題目。where 是「第 3 題」或「第 4 列」，用在錯誤訊息開頭 */
+  function checkQuestion(raw, where) {
+    const errors = [], fail = (m) => errors.push(`${where}：${m}`);
+    if (!isObj(raw)) { fail('格式不對，應該是一個 { } 物件'); return { errors }; }
+
+    const question = asText(raw.question);
+    if (!question) fail('缺少題目內容（question）');
+
+    const options = [], used = new Set();
+    if (!Array.isArray(raw.options)) fail('缺少選項（options 應為陣列）');
+    else {
+      if (raw.options.length < 2) fail(`至少需要 2 個選項，目前只有 ${raw.options.length} 個`);
+      if (raw.options.length > 26) fail(`最多支援 26 個選項，目前有 ${raw.options.length} 個`);
+      raw.options.forEach((o, i) => {
+        const name = `選項 ${letter(i)}`;
+        if (!isObj(o)) { fail(`${name} 格式不對，應寫成 { "id", "text", "isCorrect" }`); return; }
+        const text = asText(o.text);
+        if (!text) fail(`${name} 沒有文字（text）`);
+        let ok = o.isCorrect;
+        if (ok === 'true' || ok === 'false') ok = ok === 'true';
+        if (ok === undefined || ok === null) ok = false;
+        if (typeof ok !== 'boolean') { fail(`${name} 的 isCorrect 應為 true 或 false，目前是 ${JSON.stringify(ok)}`); ok = false; }
+        // 選項 id 只用來比對答案，重複或缺漏時直接補一個
+        let id = asText(o.id);
+        for (let n = i; !id || used.has(id); n++) id = n < 26 ? letter(n).toLowerCase() : 'opt' + n;
+        used.add(id);
+        const opt = { id, text, isCorrect: ok };
+        // 明確指定的 true／false 都要保留：題庫每次讀取都會重新解析，漏存 false 會再被自動判斷蓋掉
+        const pin = { true: true, false: false }[String(o.pinLast)];
+        if (pin !== undefined) opt.pinLast = pin; else if (isPinText(text)) opt.pinLast = true;
+        options.push(opt);
+      });
+    }
+
+    const right = options.filter((o) => o.isCorrect).length;
+    let type = raw.type == null || raw.type === '' ? null : readType(raw.type);
+    if (type === undefined) fail(`題型「${asText(raw.type) || JSON.stringify(raw.type)}」無法辨識，請用 single、multiple 或 boolean`);
+    else {
+      if (!type) type = right > 1 ? 'multiple' : options.length === 2 ? 'boolean' : 'single';
+      if (options.length >= 2 && !errors.length) {
+        const letters = options.map((o, i) => (o.isCorrect ? letter(i) : '')).filter(Boolean).join('、');
+        if (!right) fail('沒有標示正確答案（至少一個選項的 isCorrect 要是 true）');
+        else if (type !== 'multiple' && right > 1) fail(`題型是${TYPE_NAME[type]}，但有 ${right} 個正確答案（${letters}）`);
+        if (type === 'boolean' && options.length !== 2) fail(`是非題只能有 2 個選項，目前有 ${options.length} 個`);
+      }
+    }
+    if (errors.length) return { errors };
+
+    const q = { id: asText(raw.id), type, question, options };
+    const explanation = asText(raw.explanation);
+    if (explanation) q.explanation = explanation;
+    q.tags = splitTags(Array.isArray(raw.tags) ? raw.tags.map(asText).join('\n') : asText(raw.tags));
+    return { question: q, errors };
+  }
+
+  /** 補上缺少的題目 id，重複的改用新 id */
+  function assignIds(list, warnings) {
+    const used = new Set(list.map(({ q }) => q.id).filter(Boolean)), seen = new Map();
+    let n = 1;
+    const next = () => { while (used.has('q_' + n)) n++; used.add('q_' + n); return 'q_' + n; };
+    for (const { q, where } of list) {
+      if (q.id && seen.has(q.id)) {
+        warnings.push(`${where}：id「${q.id}」與${seen.get(q.id)}重複，已自動換成新的 id`);
+        q.id = next();
+      } else if (!q.id) q.id = next();
+      seen.set(q.id, where);
+    }
+    return list.map(({ q }) => q);
+  }
+
+  function collect(entries, title, warnings = [], errors = []) {
+    const good = [];
+    for (const { raw, where } of entries) {
+      const r = checkQuestion(raw, where);
+      if (r.question) good.push({ q: r.question, where }); else errors.push(...r.errors);
+    }
+    const questions = assignIds(good, warnings);
+    return { title, questions, errors, warnings, total: entries.length };
+  }
+
+  /** 已經是物件的題庫資料（匯入、讀檔、還原共用） */
+  function fromData(data) {
+    if (Array.isArray(data)) data = { questions: data }; // 容許只給題目陣列
+    if (!isObj(data) || !Array.isArray(data.questions)) return fatal('找不到題目清單，最外層需要有 "questions" 陣列');
+    if (!data.questions.length) return fatal('"questions" 是空的，沒有題目可以匯入');
+    return collect(data.questions.map((raw, i) => ({ raw, where: `第 ${i + 1} 題` })), asText(data.title));
+  }
+  const fatal = (msg) => ({ title: '', questions: [], errors: [msg], warnings: [], total: 0 });
+
+  /* ---- JSON ---- */
+  function parseJSON(text) {
+    let t = text.replace(/^\uFEFF/, '').trim();
+    const fence = t.match(/```(?:json)?\s*\n([\s\S]*?)\n\s*```/i); // AI 常把 JSON 包在程式碼區塊裡
+    if (fence && !/^[[{]/.test(t)) t = fence[1].trim();
+    let data;
+    try { data = JSON.parse(t); } catch (e) {
+      if (!/^[[{]/.test(t)) return fatal('這不是 JSON：內容應該以 { 開頭。若是從試算表複製的，請改用「試算表貼上」');
+      const err = findJsonError(t);
+      if (!err) return fatal('JSON 格式有誤：' + e.message);
+      const before = t.slice(0, err.pos);
+      const line = before.split('\n').length, col = err.pos - before.lastIndexOf('\n');
+      const n = (before.match(/"question"\s*:/g) || []).length;
+      return fatal(`第 ${line} 行第 ${col} 個字${n ? `（第 ${n} 題附近）` : ''}：${err.msg}`);
+    }
+    if (Storage.isHistory(data)) return fatal('這是測驗紀錄檔，請到「測驗紀錄」頁匯入');
+    if (Storage.isBackup(data)) return { ...fatal('這是完整備份檔，不是單一題庫'), backup: data };
+    return fromData(data);
+  }
+
+  /** 各瀏覽器的 JSON 錯誤訊息不一致，自行掃描找出第一個錯誤的位置與原因 */
+  function findJsonError(t) {
+    let i = 0;
+    const fail = (msg, pos = i) => { throw { pos, msg }; };
+    const cut = '內容不完整，結尾少了括號（可能沒有複製到全部內容）';
+    const ws = () => { while (i < t.length && ' \t\r\n'.includes(t[i])) i++; };
+    const str = () => {
+      const start = i++;
+      for (;;) {
+        const c = t[i];
+        if (c === undefined) fail('文字少了結尾的雙引號', start);
+        if (c === '"') { i++; return; }
+        if (c === '\n' || c === '\r') fail('文字中不能直接換行（要寫成 \\n），或是少了結尾的雙引號', start);
+        if (c < ' ') fail('文字中有未跳脫的控制字元（例如 Tab 要寫成 \\t）');
+        if (c !== '\\') { i++; continue; }
+        const n = t[i + 1];
+        if (n && '"\\/bfnrt'.includes(n)) i += 2;
+        else if (n === 'u' && /^[0-9a-f]{4}$/i.test(t.slice(i + 2, i + 6))) i += 6;
+        else fail('反斜線用法有誤（要顯示反斜線請寫成 \\\\）');
+      }
+    };
+    const list = (close, item) => {
+      i++; ws();
+      if (t[i] === close) { i++; return; }
+      for (;;) {
+        ws();
+        if (t[i] === undefined) fail(cut);
+        if (t[i] === close) fail('最後一個項目後面多了逗號');
+        item(); ws();
+        if (t[i] === ',') { i++; continue; }
+        if (t[i] === close) { i++; return; }
+        if (t[i] === undefined) fail(cut);
+        fail(`這裡應該是逗號或 ${close}，可能是少了逗號，或文字裡的雙引號沒有寫成 \\"`);
+      }
+    };
+    const value = () => {
+      ws();
+      const c = t[i];
+      if (c === undefined) fail(cut);
+      if (c === '"') return str();
+      if (c === '[') return list(']', value);
+      if (c === '{') return list('}', () => {
+        if (t[i] !== '"') fail('欄位名稱要用半形雙引號 " 包起來');
+        str(); ws();
+        if (t[i] !== ':') fail('欄位名稱後面少了半形冒號');
+        i++; value();
+      });
+      const m = /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![\w.])/.exec(t.slice(i, i + 40));
+      if (!m) fail(/[“”„＂]/.test(c) ? '使用了全形或彎引號，請改成半形雙引號 "' : `無法辨識的內容「${t.slice(i, i + 10).split('\n')[0]}」`);
+      i += m[0].length;
+    };
+    try { value(); ws(); if (i < t.length) fail('JSON 結束後還有多餘的內容'); return null; } catch (e) {
+      return e && typeof e.pos === 'number' ? e : null;
+    }
+  }
+
+  /* ---- 試算表（TSV / CSV） ---- */
+  /** 讀取雙引號包覆的欄位。回傳 null 表示引號不成對，應當作一般文字 */
+  function readQuoted(t, start, delim) {
+    let out = '', j = start + 1;
+    for (;;) {
+      const at = t.indexOf('"', j);
+      if (at < 0) return null;
+      out += t.slice(j, at);
+      if (t[at + 1] === '"') { out += '"'; j = at + 2; continue; }
+      let end = at + 1;
+      while (t[end] === ' ') end++;
+      if (end < t.length && t[end] !== delim && t[end] !== '\n') return null;
+      if (delim === '\t' && out.includes('\t')) return null; // 引號其實跨到別的儲存格
+      return { out, end };
+    }
+  }
+
+  /** 切成列與欄。儲存格內換行不會增加列號，因此列號與試算表上看到的一致 */
+  function splitRows(t, delim) {
+    const rows = [], broken = [];
+    let row = [], i = 0;
+    for (;;) {
+      let k = i;
+      while (t[k] === ' ') k++;
+      const quoted = t[k] === '"' ? readQuoted(t, k, delim) : null;
+      let cell;
+      if (quoted) { cell = quoted.out; i = quoted.end; } else {
+        if (t[k] === '"') broken.push(rows.length + 1);
+        const start = i;
+        while (i < t.length && t[i] !== delim && t[i] !== '\n') i++;
+        cell = t.slice(start, i);
+      }
+      row.push(cell.trim());
+      if (i >= t.length) { rows.push(row); return { rows, broken }; }
+      if (t[i] === '\n') { rows.push(row); row = []; }
+      i++;
+    }
+  }
+
+  /**
+   * 用兩種分隔符號各切一次，取欄數足夠的列較多者。門檻 4 欄對應最精簡的「題目、兩個選項、答案」。
+   * 平手時優先視為 Tab（題目文字常有逗號，很少有 Tab）；內容完全沒有 Tab 時才視為逗號。
+   */
+  function detect(t) {
+    const tsv = splitRows(t, '\t'), csv = splitRows(t, ',');
+    const score = ({ rows }) => rows.filter((r) => r.length >= 4).length;
+    const diff = score(csv) - score(tsv);
+    return diff > 0 || (diff === 0 && !t.includes('\t')) ? { ...csv, delim: ',' } : { ...tsv, delim: '\t' };
+  }
+
+  const HEAD = [
+    ['question', /^(題目|問題|題幹|question)/], ['type', /^(題型|類型|type)/], ['answer', /^(答案|正確答案|解答|answer)/],
+    ['explanation', /^(詳解|解析|說明|explanation)/], ['tags', /^(標籤|分類|章節|tags?)/],
+  ];
+  const STANDARD = { question: 0, type: 1, options: [2, 3, 4, 5].map((col, i) => ({ letter: letter(i), col })), answer: 6, explanation: 7, tags: 8, width: 9 };
+
+  /** 判斷是否為標題列；標題齊全時依標題對應欄位（可多出選項 E～I），否則用標準順序 */
+  function readHeader(row) {
+    const cells = row.map((c) => norm(c).toLowerCase().replace(/\s/g, ''));
+    if (!HEAD[0][1].test(cells[0] || '') && !cells.includes('題目') && !cells.includes('question')) return null;
+    const map = { options: [], width: cells.findLastIndex(Boolean) + 1 };
+    cells.forEach((c, col) => {
+      const opt = /^(?:選項|option)([a-i])$/.exec(c);
+      if (opt) { map.options.push({ letter: opt[1].toUpperCase(), col }); return; }
+      const hit = HEAD.find(([name, re]) => re.test(c) && map[name] === undefined);
+      if (hit) map[hit[0]] = col;
+    });
+    const labelled = map.options.length + (map.answer !== undefined) + (map.type !== undefined);
+    if (!labelled && cells.filter(Boolean).length > 1) return null; // 只是題目文字剛好以「題目」開頭
+    return map.question !== undefined && map.answer !== undefined && map.options.length >= 2 ? map : STANDARD;
+  }
+
+  const YES = new Set(['是', '對', '正確', 'TRUE', 'T', 'O', '○', 'YES', 'Y', 'V', '✓']);
+  const NO = new Set(['否', '錯', '錯誤', '不正確', '非', 'FALSE', 'F', 'X', '×', 'NO', 'N', '✗']);
+  const boolWord = (s) => (YES.has(s) ? YES : NO.has(s) ? NO : null);
+
+  /** 解析答案欄，回傳正確選項的字母陣列，或 {error} */
+  function readAnswer(raw, options) {
+    const s = norm(raw).toUpperCase();
+    const compact = s.replace(/[\s,;、/|&+.()[\]]/g, '');
+    const letters = /^[A-I]+$/.test(compact) ? [...new Set(compact)] : [];
+    const has = (l) => options.some((o) => o.letter === l);
+    if (letters.length && letters.every(has)) return letters;
+    const same = options.filter((o) => norm(o.text).toUpperCase() === s);
+    if (same.length === 1) return [same[0].letter];
+    const word = boolWord(s);
+    if (word && options.length === 2) {
+      const hit = options.filter((o) => word.has(norm(o.text).toUpperCase()));
+      if (hit.length === 1) return [hit[0].letter];
+    }
+    const missing = letters.filter((l) => !has(l));
+    if (missing.length) return { error: `答案欄位指定了 ${missing.join('、')}，但選項 ${missing.join('、')} 為空` };
+    return { error: `答案「${String(raw).slice(0, 30)}」無法辨識，請填選項字母，例如 B 或 A,C` };
+  }
+
+  function parseSheet(text) {
+    const t = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    if (/^\s*[{[]\s*["{[]/.test(t)) return fatal('這看起來是 JSON，請改用「JSON」分頁匯入');
+    const { rows, broken, delim } = detect(t);
+    const errors = [], warnings = [], entries = [];
+    let cols = null;
+
+    rows.forEach((row, r) => {
+      if (row.every((c) => !c)) return; // 空白列略過，但仍計入列號
+      if (!cols) { cols = readHeader(row); if (cols) return; cols = STANDARD; }
+      const where = `第 ${r + 1} 列`, bad = [], fail = (m) => bad.push(`${where}：${m}`);
+      const cell = (i) => (i === undefined ? '' : row[i] ?? '');
+      entries.push(null); // 先佔位以計算總數
+
+      if (row.filter(Boolean).length < 3 && row.length < 5) {
+        errors.push(`${where}：只讀到 ${row.length} 欄，至少要有題目、選項與答案。欄位之間需用 Tab 或半形逗號分隔`);
+        return;
+      }
+      let options = cols.options.map((o) => ({ letter: o.letter, text: cell(o.col) })).filter((o) => o.text);
+      const typeRaw = cell(cols.type), answer = cell(cols.answer);
+      let type = typeRaw ? readType(typeRaw) : null;
+
+      // 是非題可以不填選項，自動補上「對／錯」
+      if (!options.length && (type === 'boolean' || !type) && (boolWord(norm(answer).toUpperCase()) || (type === 'boolean' && /^[AB]$/i.test(norm(answer))))) {
+        options = [{ letter: 'A', text: '對' }, { letter: 'B', text: '錯' }];
+      }
+      if (!cell(cols.question)) fail('題目欄位是空的');
+      if (type === undefined) fail(`題型「${typeRaw}」無法辨識，請填 single、multiple、boolean，或留空自動判斷`);
+      if (options.length < 2) fail(`至少需要 2 個選項，目前只有 ${options.length} 個`);
+      let picked = [];
+      if (!answer) fail('答案欄位是空的');
+      else if (options.length) {
+        const a = readAnswer(answer, options);
+        if (a.error) fail(a.error); else picked = a;
+      }
+      if (type && type !== 'multiple' && picked.length > 1) fail(`題型是${TYPE_NAME[type]}，但答案有 ${picked.length} 個（${picked.join('、')}）`);
+      if (type === 'boolean' && options.length > 2) fail(`是非題只能有 2 個選項，目前有 ${options.length} 個`);
+
+      const extra = row.slice(cols.width).filter(Boolean);
+      if (bad.length) {
+        if (delim === ',' && row.length > cols.width) bad[bad.length - 1] += `。這一列有 ${row.length} 欄，可能是文字中的逗號沒有用雙引號包起來`;
+        else if (delim === ',' && broken.includes(r + 1)) bad[bad.length - 1] += '。這一列的雙引號不成對，也可能造成欄位錯位';
+        errors.push(...bad);
+        return;
+      }
+      if (extra.length) warnings.push(`${where}：超過 ${cols.width} 欄，多出的「${extra.join('、').slice(0, 40)}」已當作標籤`);
+
+      entries[entries.length - 1] = { where, raw: {
+        type: type || (picked.length > 1 ? 'multiple' : options.length === 2 ? 'boolean' : 'single'),
+        question: cell(cols.question),
+        options: options.map((o) => ({ id: o.letter.toLowerCase(), text: o.text, isCorrect: picked.includes(o.letter) })),
+        explanation: cell(cols.explanation),
+        tags: splitTags([cell(cols.tags), ...extra].join(',')),
+      } };
+    });
+
+    if (!entries.length) return fatal('沒有讀到題目，請確認已複製標題列以外的內容');
+    const res = collect(entries.filter(Boolean), '', warnings, errors);
+    res.total = entries.length;
+    return res;
+  }
+
+  return { fromData, parseJSON, parseSheet };
+})();
+
+/* ==========================================================================
+   3. 狀態機 QuizEngine
+   session 可直接序列化存檔。作答一律記錄「選項 id」，畫面順序放在 order，
+   因此打亂選項不影響判題。
+   ========================================================================== */
+class QuizEngine {
+  /** hooks: save(session) 存檔、onTick() 更新時鐘、onTimeUp() 時間到、onGraded(qid, 是否答對) 記錄錯題 */
+  constructor(hooks) {
+    this.hooks = hooks;
+    this.session = null;
+    this.byId = new Map();
+    this.timer = null;
+    this.runningSince = 0;
+    this.lastSave = 0;
+  }
+
+  /** 選項顯示順序；pinLast 一律留在最後並維持原本的相對順序 */
+  static optionOrder(q, doShuffle) {
+    const free = q.options.filter((o) => !o.pinLast).map((o) => o.id);
+    const pinned = q.options.filter((o) => o.pinLast).map((o) => o.id);
+    return doShuffle ? [...shuffle(free), ...pinned] : q.options.map((o) => o.id);
+  }
+
+  /** 抽題。未開啟隨機排序時，抽出的題目仍照題庫順序排列 */
+  static draw(pool, count, doShuffle) {
+    const n = count > 0 ? Math.min(count, pool.length) : pool.length;
+    if (doShuffle) return shuffle(pool).slice(0, n);
+    if (n === pool.length) return pool.slice();
+    const chosen = new Set(shuffle(pool).slice(0, n));
+    return pool.filter((q) => chosen.has(q));
+  }
+
+  static isCorrect(q, selected) {
+    const right = q.options.filter((o) => o.isCorrect).map((o) => o.id);
+    return right.length === selected.length && right.every((id) => selected.includes(id));
+  }
+
+  /** 檢查存檔進度是否仍與題庫相符 */
+  static validProgress(s, bank) {
+    if (!isObj(s) || !Array.isArray(s.items) || !s.items.length || !['practice', 'exam'].includes(s.mode)) return false;
+    const byId = new Map(bank.questions.map((q) => [q.id, q]));
+    return s.items.every((it) => {
+      const q = isObj(it) && byId.get(it.qid);
+      return q && Array.isArray(it.order) && Array.isArray(it.selected) && it.order.length === q.options.length
+        && q.options.every((o) => it.order.includes(o.id)) && it.selected.every((id) => it.order.includes(id));
+    });
+  }
+
+  start(bank, questions, cfg) {
+    this.load(bank, {
+      v: 1, bankId: bank.id, mode: cfg.mode, source: cfg.source, confirmSingle: !!cfg.confirmSingle, autoRemove: !!cfg.autoRemove,
+      durationMs: cfg.mode === 'exam' ? Math.max(0, cfg.minutes || 0) * 60000 : 0,
+      elapsedMs: 0, index: 0,
+      items: questions.map((q) => ({ qid: q.id, order: QuizEngine.optionOrder(q, cfg.shuffleO), selected: [], submitted: false, correct: null, flagged: false })),
+    });
+  }
+
+  /** 載入 session（新開始或接續）並啟動計時 */
+  load(bank, session) {
+    this.stopTimer();
+    this.byId = new Map(bank.questions.map((q) => [q.id, q]));
+    session.index = Math.min(Math.max(0, session.index | 0), session.items.length - 1);
+    session.elapsedMs = Math.max(0, Number(session.elapsedMs) || 0);
+    session.durationMs = Math.max(0, Number(session.durationMs) || 0);
+    this.session = session;
+    this.runningSince = Date.now();
+    this.timer = setInterval(() => this.tick(), 500);
+    this.save();
+  }
+
+  /* ---- 計時：同時間只會有一個 interval ---- */
+  stopTimer() {
+    if (this.timer !== null) { clearInterval(this.timer); this.timer = null; }
+    if (this.session && this.runningSince) this.session.elapsedMs = this.elapsed;
+    this.runningSince = 0;
+  }
+  /** 以時間戳計算，分頁在背景被節流時仍準確 */
+  get elapsed() {
+    const s = this.session;
+    if (!s) return 0;
+    const ms = s.elapsedMs + (this.runningSince ? Math.max(0, Date.now() - this.runningSince) : 0);
+    return s.durationMs ? Math.min(ms, s.durationMs) : ms;
+  }
+  tick() {
+    const s = this.session;
+    if (!s) { this.stopTimer(); return; }
+    this.hooks.onTick();
+    if (s.durationMs && this.elapsed >= s.durationMs) { this.stopTimer(); this.hooks.onTimeUp(); return; }
+    if (Date.now() - this.lastSave > 5000) this.save();
+  }
+
+  save() {
+    if (!this.session) return;
+    if (this.runningSince) { this.session.elapsedMs = this.elapsed; this.runningSince = Date.now(); }
+    this.lastSave = Date.now();
+    this.hooks.save(this.session);
+  }
+
+  /* ---- 作答 ---- */
+  get item() { return this.session.items[this.session.index]; }
+  get question() { return this.byId.get(this.item.qid); }
+  get isLast() { return this.session.index === this.session.items.length - 1; }
+
+  go(index) {
+    if (index < 0 || index >= this.session.items.length) return false;
+    this.session.index = index;
+    this.save();
+    return true;
+  }
+
+  /** 依畫面順序選擇選項，滑鼠與鍵盤共用 */
+  selectAt(pos) {
+    const it = this.item, q = this.question, id = it.order[pos];
+    if (id === undefined || it.submitted) return false;
+    const on = it.selected.includes(id);
+    if (q.type === 'multiple') it.selected = on ? it.selected.filter((x) => x !== id) : [...it.selected, id];
+    else it.selected = on ? [] : [id];
+    if (this.session.mode === 'practice' && q.type !== 'multiple' && !this.session.confirmSingle && it.selected.length) this.grade(it);
+    this.save();
+    return true;
+  }
+
+  /** 練習模式確認答案 */
+  submit() {
+    const it = this.item;
+    if (this.session.mode !== 'practice' || it.submitted || !it.selected.length) return false;
+    this.grade(it);
+    this.save();
+    return true;
+  }
+
+  grade(it) {
+    it.submitted = true;
+    it.correct = QuizEngine.isCorrect(this.byId.get(it.qid), it.selected);
+    this.hooks.onGraded(it.qid, it.correct);
+  }
+
+  toggleFlag() { this.item.flagged = !this.item.flagged; this.save(); }
+
+  get answered() {
+    const exam = this.session.mode === 'exam';
+    return this.session.items.filter((it) => (exam ? it.selected.length : it.submitted)).length;
+  }
+
+  /** 交卷並回傳結果。未作答的題目 correct 為 null，不記入錯題本 */
+  finish() {
+    const s = this.session;
+    if (!s) return null;
+    this.stopTimer();
+    if (s.mode === 'exam') s.items.forEach((it) => { if (it.selected.length) this.grade(it); });
+    this.session = null;
+    const right = s.items.filter((it) => it.correct === true).length;
+    const wrong = s.items.filter((it) => it.correct === false).length;
+    return { mode: s.mode, source: s.source, durationMs: s.durationMs, items: s.items, total: s.items.length, right, wrong, blank: s.items.length - right - wrong, elapsedMs: s.elapsedMs };
+  }
+
+  /** 離開作答：停止計時並存檔，不交卷 */
+  leave(keep = true) {
+    if (!this.session) return;
+    if (keep) this.save();
+    this.stopTimer();
+    this.session = null;
+  }
+}
+
+/* ==========================================================================
+   4. 內建內容：範例題庫、CSV 範本、AI 提示詞
+   ========================================================================== */
+const SAMPLE = {
+  title: '範例題庫',
+  questions: [
+    { id: 'q_1', type: 'single', question: '台灣最高的山是哪一座？', options: [
+      { id: 'a', text: '雪山', isCorrect: false }, { id: 'b', text: '玉山', isCorrect: true },
+      { id: 'c', text: '合歡山', isCorrect: false }, { id: 'd', text: '大霸尖山', isCorrect: false }],
+      explanation: '玉山主峰海拔約 3,952 公尺，是台灣第一高峰。雪山主峰約 3,886 公尺，排名第二。', tags: ['地理', '基礎'] },
+    { id: 'q_2', type: 'multiple', question: '下列哪些數是質數？', options: [
+      { id: 'a', text: '2', isCorrect: true }, { id: 'b', text: '9', isCorrect: false },
+      { id: 'c', text: '11', isCorrect: true }, { id: 'd', text: '15', isCorrect: false }],
+      explanation: '質數只有 1 和自己兩個因數。9 = 3 × 3，15 = 3 × 5，所以都不是質數。2 是唯一的偶數質數。', tags: ['數學', '基礎'] },
+    { id: 'q_3', type: 'boolean', question: '在一大氣壓下，純水的沸點是攝氏 100 度。', options: [
+      { id: 'a', text: '對', isCorrect: true }, { id: 'b', text: '錯', isCorrect: false }],
+      explanation: '氣壓降低時沸點也會下降，所以在高山上煮水不到 100 度就會沸騰。', tags: ['自然', '基礎'] },
+    { id: 'q_4', type: 'single', question: '下列何者屬於再生能源？', options: [
+      { id: 'a', text: '太陽能', isCorrect: false }, { id: 'b', text: '風力', isCorrect: false },
+      { id: 'c', text: '水力', isCorrect: false }, { id: 'd', text: '以上皆是', isCorrect: true, pinLast: true }],
+      explanation: '太陽能、風力與水力都能由自然過程持續補充。打亂選項時，「以上皆是」會固定排在最後。', tags: ['自然'] },
+    { id: 'q_5', type: 'single', question: '執行下列 JavaScript 後，x 的值是多少？\n\nlet x = 3;\nx += 4;\nx *= 2;', options: [
+      { id: 'a', text: '7', isCorrect: false }, { id: 'b', text: '11', isCorrect: false },
+      { id: 'c', text: '14', isCorrect: true }, { id: 'd', text: '24', isCorrect: false }],
+      explanation: 'x 先加 4 變成 7，再乘以 2 得到 14。', tags: ['程式'] },
+    { id: 'q_6', type: 'multiple', question: '下列哪些是 HTTP 的請求方法？', options: [
+      { id: 'a', text: 'GET', isCorrect: true }, { id: 'b', text: 'POST', isCorrect: true }, { id: 'c', text: 'FETCH', isCorrect: false },
+      { id: 'd', text: 'DELETE', isCorrect: true }, { id: 'e', text: '以上皆非', isCorrect: false, pinLast: true }],
+      explanation: 'GET、POST、DELETE 都是標準方法。fetch 是瀏覽器用來發送請求的 JavaScript 函式，不是 HTTP 方法。', tags: ['程式'] },
+    { id: 'q_7', type: 'boolean', question: '蝙蝠會飛，所以屬於鳥類。', options: [
+      { id: 'a', text: '對', isCorrect: false }, { id: 'b', text: '錯', isCorrect: true }],
+      explanation: '蝙蝠是胎生並以乳汁哺育幼體的哺乳類。', tags: ['自然', '基礎'] },
+    { id: 'q_8', type: 'single', question: '下列何者是哺乳類？', options: [
+      { id: 'a', text: '企鵝', isCorrect: false }, { id: 'b', text: '鱷魚', isCorrect: false },
+      { id: 'c', text: '鮭魚', isCorrect: false }, { id: 'd', text: '以上皆非', isCorrect: true, pinLast: true }],
+      explanation: '企鵝是鳥類，鱷魚是爬蟲類，鮭魚是魚類。', tags: ['自然'] },
+  ],
+};
+
+const CSV_TEMPLATE = '\uFEFF' + [
+  '題目,題型,選項A,選項B,選項C,選項D,答案,詳解,標籤',
+  '台灣最高的山是哪一座？,single,雪山,玉山,合歡山,大霸尖山,B,玉山主峰海拔約 3952 公尺。,"地理,基礎"',
+  '下列哪些數是質數？,multiple,2,9,11,15,"A,C","9 = 3 × 3，15 = 3 × 5，都不是質數。",數學',
+  '蝙蝠屬於鳥類。,boolean,是,否,,,B,蝙蝠是哺乳類。,自然',
+  '"題型留空時會自動判斷，\n儲存格內也可以換行。下列何者屬於再生能源？",,太陽能,風力,水力,以上皆是,D,,自然;能源',
+].join('\r\n');
+
+// 原文放在上方的 #ai-prompt 純文字區塊，反引號與反斜線照字面保留，不需跳脫
+const AI_PROMPT = $('#ai-prompt').textContent.replace(/^\n/, '');
+
+/* ==========================================================================
+   5. 渲染層 UI
+   ========================================================================== */
+const ICON = {
+  star: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.8 6.2.9-4.5 4.4 1.1 6.3L12 17.4l-5.6 3 1.1-6.3L3 9.7l6.2-.9z"/></svg>',
+  flag: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M6 21V4h11l-2.5 4L17 12H6"/></svg>',
+  sun: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"/></svg>',
+  moon: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg>',
+};
+const LOGO = '<svg viewBox="0 0 22 26" aria-hidden="true"><ellipse cx="11" cy="7" rx="9.5" ry="5.2" fill="none" stroke="var(--print)" stroke-width="2"/><ellipse cx="11" cy="19.5" rx="10" ry="5.8" fill="var(--lead)"/></svg>';
+
+/* ---- 畫面狀態 ---- */
+const S = {
+  view: 'setup',                 // setup | banks | history | quiz | result
+  bank: null,                    // 目前題庫
+  rec: null,                     // 目前題庫的錯題與收藏
+  setup: { source: 'all', tags: new Set(), count: '' },
+  prefs: null,
+  result: null, filter: 'all',   // result 另含 bank、rec、byId；回顧舊紀錄時多一個 past
+  histBank: '',                  // 測驗紀錄頁篩選的題庫 id，空字串為全部
+  cardOpen: false,               // 手機版答案卡是否展開
+  keyboard: false,               // 使用者是否正以 Tab 操作
+};
+
+function loadPrefs() {
+  const p = Storage.read('prefs'), v = isObj(p) ? p : {};
+  const bool = (x, d) => (typeof x === 'boolean' ? x : d);
+  return {
+    theme: v.theme === 'light' || v.theme === 'dark' ? v.theme : null,
+    mode: v.mode === 'exam' ? 'exam' : 'practice',
+    shuffleQ: bool(v.shuffleQ, true), shuffleO: bool(v.shuffleO, true),
+    confirmSingle: bool(v.confirmSingle, false), autoRemove: bool(v.autoRemove, true),
+    minutes: cleanMinutes(v.minutes ?? 20),
+  };
+}
+const cleanMinutes = (v) => Math.min(600, Math.max(0, Math.floor(Number(v)) || 0));
+const savePrefs = () => Storage.write('prefs', S.prefs);
+
+/* ---- 提示訊息：用 popover 顯示在最上層，對話框開啟時也看得到 ---- */
+function toast(msg, bad = false) {
+  const box = $('#toasts');
+  if ([...box.children].some((t) => t.textContent === msg)) return; // 相同訊息不重複堆疊
+  const el = document.createElement('div');
+  el.className = 'toast' + (bad ? ' bad' : '');
+  el.textContent = msg;
+  box.append(el);
+  try { box.hidePopover(); } catch { /* 尚未顯示或不支援 */ }
+  try { box.showPopover(); } catch { box.removeAttribute('popover'); }
+  setTimeout(() => {
+    el.remove();
+    if (!box.children.length) { try { box.hidePopover(); } catch { /* 不支援 popover */ } }
+  }, bad ? 6000 : 2600);
+}
+const announce = (msg) => { $('#live').textContent = msg; };
+
+/* ---- 對話框 ---- */
+const Modal = {
+  get isOpen() { return !!$('dialog[open]'); },
+  /** 開啟對話框，回傳按下的按鈕 value；按 Esc 或被程式關閉時為 null */
+  open({ title, body = '', actions = [], wide = false, onMount }) {
+    return new Promise((resolve) => {
+      const d = document.createElement('dialog');
+      if (wide) d.className = 'wide';
+      d.setAttribute('aria-label', title);
+      d.innerHTML = `<div class="dlg"><h2>${esc(title)}</h2>${body}<div class="dlg-foot">${actions.map((a) =>
+        `<button type="button" class="btn ${a.kind ? 'btn--' + a.kind : ''}" data-value="${esc(a.value)}" ${a.focus ? 'autofocus' : ''}>${esc(a.label)}</button>`).join('')}</div></div>`;
+      const done = (v) => { resolve(v); if (d.open) d.close(); };
+      d.addEventListener('close', () => { resolve(null); d.remove(); });
+      d.addEventListener('click', (e) => { const b = e.target.closest('[data-value]'); if (b) done(b.dataset.value); });
+      document.body.append(d);
+      d.showModal();
+      onMount?.(d, done);
+    });
+  },
+  confirm(title, text, yes, kind = 'main') {
+    return Modal.open({ title, body: `<p class="pre">${esc(text)}</p>`, actions: [{ label: '取消', value: 'no' }, { label: yes, value: 'yes', kind, focus: kind === 'main' }] }).then((v) => v === 'yes');
+  },
+  closeAll() { $$('dialog[open]').forEach((d) => d.close()); },
+};
+
+/* ---- 檔案與剪貼簿 ---- */
+function download(name, text, mime) {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+const safeName = (s) => s.replace(/[\\/:*?"<>|\n\r\t]/g, '_').slice(0, 60) || '題庫';
+function stamp() {
+  const d = new Date(), p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+}
+/** 依序嘗試 UTF-16（有 BOM 時）、UTF-8、Big5，處理台灣版 Excel 存出的 CSV */
+async function readFile(file) {
+  if (file.size > 20 * 1024 * 1024) throw new Error('檔案超過 20 MB');
+  const buf = new Uint8Array(await file.arrayBuffer());
+  if (buf[0] === 0xff && buf[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf);
+  if (buf[0] === 0xfe && buf[1] === 0xff) return new TextDecoder('utf-16be').decode(buf);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return new TextDecoder('big5').decode(buf); }
+}
+/** 複製文字：優先用 Clipboard API，不支援或被拒絕時（例如直接開啟 file://）改用暫時的 textarea */
+async function copyText(text) {
+  if (window.isSecureContext && navigator.clipboard?.writeText) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* 權限被拒，改用下方做法 */ }
+  }
+  const back = document.activeElement;
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.readOnly = true; // 避免手機彈出鍵盤
+  ta.style.cssText = 'position:fixed;top:0;left:-9999px;width:1px;height:1px;font-size:16px';
+  // 對話框開啟時，外面的元素無法取得焦點，必須放進最上層的對話框
+  ($$('dialog[open]').at(-1) || document.body).append(ta);
+  try {
+    ta.focus({ preventScroll: true });
+    ta.select();
+    ta.setSelectionRange(0, text.length); // iOS 需要明確指定範圍
+    return document.execCommand('copy');
+  } catch { return false; } finally {
+    ta.remove();
+    back?.focus?.({ preventScroll: true });
+  }
+}
+/** 複製並回報結果；兩種方式都失敗時，開啟可全選的視窗讓使用者手動複製 */
+async function copyOrShow(text, okMessage) {
+  if (await copyText(text)) { toast(okMessage); return; }
+  Modal.open({
+    title: '無法自動複製，請手動複製', wide: true,
+    body: `<p class="muted">文字已全選，按 Ctrl+C（Mac 為 ⌘C）複製。手機請長按文字後選「複製」。</p>
+      <textarea class="input" readonly aria-label="要複製的文字" style="white-space:pre-wrap;min-height:300px;margin:12px 0"></textarea>
+      <button type="button" class="btn btn--small" data-x="all">全選文字</button>`,
+    actions: [{ label: '關閉', value: '' }],
+    onMount(d) {
+      const ta = $('textarea', d);
+      const selectAll = () => { ta.focus(); ta.select(); ta.setSelectionRange(0, text.length); };
+      ta.value = text;
+      $('[data-x="all"]', d).addEventListener('click', selectAll);
+      selectAll();
+    },
+  });
+}
+
+/* ---- 題庫與紀錄 ---- */
+function openBank(id) {
+  S.bank = id ? Storage.getBank(id) : null;
+  S.rec = S.bank ? Storage.getRec(id) : { wrong: Object.create(null), stars: new Set() };
+  S.setup = { source: 'all', tags: new Set(), count: '' };
+}
+const saveRec = () => S.bank && Storage.saveRec(S.bank.id, S.rec);
+const inWrong = (q) => !!S.rec.wrong[q.id];
+const inStars = (q) => S.rec.stars.has(q.id);
+function toggleStar(qid, rec = S.rec, bankId = S.bank.id) {
+  if (!rec.stars.delete(qid)) rec.stars.add(qid);
+  Storage.saveRec(bankId, rec);
+  announce(rec.stars.has(qid) ? '已收藏' : '已取消收藏');
+}
+
+const Engine = new QuizEngine({
+  save: (s) => Storage.saveProgress(s.bankId, s),
+  onTick: () => updateClock(),
+  onTimeUp: () => finishQuiz(true),
+  onGraded: (qid, ok) => {
+    const w = S.rec.wrong;
+    if (!ok) w[qid] = { count: (w[qid]?.count || 0) + 1, last: Date.now() };
+    else if (Engine.session.source === 'wrong' && Engine.session.autoRemove) delete w[qid];
+    else return;
+    saveRec();
+  },
+});
+
+/** 取得目前題庫仍有效的未完成進度；已不適用的會清除 */
+function pendingProgress(bank = S.bank) {
+  if (!bank) return null;
+  const s = Storage.getProgress(bank.id);
+  if (!s) return null;
+  if (QuizEngine.validProgress(s, bank)) return s;
+  Storage.clearProgress(bank.id);
+  return null;
+}
+const progressText = (s) => {
+  const n = s.items.filter((it) => (s.mode === 'exam' ? it.selected.length : it.submitted)).length;
+  return `${s.mode === 'exam' ? '模擬考' : '練習'}，已作答 ${n}／${s.items.length} 題，用時 ${clock(s.elapsedMs)}`;
+};
+
+/* ==================== 繪製 ==================== */
+/** 重繪後依 data-fk 還原焦點，避免鍵盤操作被打斷 */
+function render({ keepFocus = true } = {}) {
+  const fk = keepFocus && document.activeElement?.dataset?.fk;
+  const scroll = $('.card-scroll')?.scrollTop;
+  renderTop();
+  $('#app').innerHTML = VIEWS[S.view]();
+  if (fk) $(`[data-fk="${CSS.escape(fk)}"]`)?.focus({ preventScroll: true });
+  const box = $('.card-scroll'), cur = box && $('.cell.cur', box);
+  if (box) box.scrollTop = scroll || 0;
+  if (cur) { // 讓目前題號保持在答案卡可視範圍
+    const top = cur.offsetTop, h = cur.offsetHeight;
+    if (top < box.scrollTop) box.scrollTop = top; else if (top + h > box.scrollTop + box.clientHeight) box.scrollTop = top + h - box.clientHeight;
+  }
+  updateClock();
+}
+function go(view) { S.view = view; render({ keepFocus: false }); window.scrollTo(0, 0); }
+
+function renderTop() {
+  const dark = document.documentElement.dataset.theme === 'dark', busy = S.view === 'quiz';
+  const tab = (v, label) => `<button class="tab" data-act="nav" data-view="${v}" data-fk="nav-${v}" ${S.view === v ? 'aria-current="page"' : ''}>${label}</button>`;
+  $('#top').innerHTML = `<div class="brand">${LOGO}刷題卡</div>
+    <nav aria-label="主選單">${busy ? '' : tab('setup', '刷題') + tab('banks', '題庫管理') + tab('history', '測驗紀錄')}</nav>
+    ${busy ? '' : '<button class="btn" data-act="import" data-fk="import">匯入題庫</button>'}
+    <button class="btn btn--plain btn--icon" data-act="theme" data-fk="theme" aria-label="${dark ? '切換成淺色模式' : '切換成深色模式'}" title="${dark ? '切換成淺色模式' : '切換成深色模式'}">${dark ? ICON.sun : ICON.moon}</button>`;
+}
+
+const VIEWS = { setup: viewSetup, banks: viewBanks, history: viewHistory, quiz: viewQuiz, result: viewResult };
+
+/* ---- 設定頁 ---- */
+function sourceList(src = S.setup.source) {
+  const all = S.bank.questions;
+  return src === 'wrong' ? all.filter(inWrong) : src === 'star' ? all.filter(inStars) : all;
+}
+/** 套用來源與標籤後的題目；標籤為「符合任一個」，空字串代表沒有標籤的題目 */
+function currentPool() {
+  const { tags } = S.setup;
+  return sourceList().filter((q) => !tags.size || (q.tags.length ? q.tags.some((t) => tags.has(t)) : tags.has('')));
+}
+function drawCount(pool) {
+  const n = Math.floor(Number(S.setup.count));
+  return n > 0 ? Math.min(n, pool.length) : pool.length;
+}
+
+function viewSetup() {
+  const idx = Storage.getIndex() || { banks: [] };
+  if (!idx.banks.length) {
+    return `<div class="narrow paper empty"><h1>還沒有題庫</h1><p class="muted">匯入 JSON 檔、從試算表貼上，或先用範例題庫試試看。</p>
+      <div class="btns"><button class="btn btn--main" data-act="import">匯入題庫</button><button class="btn" data-act="sample">載入範例題庫</button></div></div>`;
+  }
+  const picker = `<div class="bank-head"><h1 class="sr">刷題設定</h1><label><span class="small muted">目前題庫</span>
+    <select class="bank-select" data-ch="bank" data-fk="bank">${idx.banks.map((b) => `<option value="${esc(b.id)}" ${b.id === idx.activeId ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select></label></div>`;
+  if (!S.bank) {
+    return `<div class="narrow">${picker}<div class="paper empty"><h2>這份題庫的資料已損毀，無法讀取</h2><p class="muted">可以到題庫管理刪除它，或用備份檔還原。</p>
+      <div class="btns"><button class="btn btn--main" data-act="nav" data-view="banks">前往題庫管理</button></div></div></div>`;
+  }
+
+  // 錯題本或收藏可能在作答後歸零，此時切回全部題目，避免停在已停用的來源
+  if (!sourceList().length) S.setup.source = 'all';
+  const p = S.prefs, st = S.setup, saved = pendingProgress();
+  const tagCount = new Map();
+  S.bank.questions.forEach((q) => (q.tags.length ? q.tags : ['']).forEach((t) => tagCount.set(t, (tagCount.get(t) || 0) + 1)));
+  const tags = [...tagCount].sort((a, b) => (a[0] === '') - (b[0] === ''));
+  const radio = (name, value, checked, label, desc = '', off = false) => `<label class="pick"><input type="radio" name="${name}" value="${value}" data-ch="${name}" data-fk="${name}-${value}" ${checked ? 'checked' : ''} ${off ? 'disabled' : ''}>
+    <span class="bub bub--s"></span><span class="${off ? 'muted' : ''}"><b>${label}</b>${desc ? `<br><span class="small muted">${desc}</span>` : ''}</span></label>`;
+  const toggle = (key, label, desc = '') => `<label class="switch"><input type="checkbox" role="switch" data-ch="pref" data-key="${key}" data-fk="pref-${key}" ${p[key] ? 'checked' : ''}><i></i><span>${label}${desc ? `<br><span class="small muted">${desc}</span>` : ''}</span></label>`;
+  const nums = { all: S.bank.questions.length, wrong: sourceList('wrong').length, star: sourceList('star').length };
+  const src = (v, label) => radio('source', v, st.source === v, `${label} <span class="num">${nums[v]}</span> 題`, '', !nums[v]);
+
+  return `<div class="narrow">${picker}
+    ${saved ? `<div class="notice"><div><b>有一份未完成的進度</b><br><span class="small">${esc(progressText(saved))}</span></div><button class="btn" data-act="resume">接續作答</button></div>` : ''}
+    <div class="paper">
+      <section class="field"><h2>題目來源</h2><div class="picks">${src('all', '全部題目')}${src('wrong', '錯題本')}${src('star', '收藏')}</div></section>
+      ${tags.length > 1 || (tags.length && tags[0][0]) ? `<section class="field"><h2>標籤</h2><div class="stack"><div class="chips">${tags.map(([t, n], i) =>
+        `<label class="chip"><input type="checkbox" data-ch="tag" data-tag="${esc(t)}" data-fk="tag-${i}" ${st.tags.has(t) ? 'checked' : ''}><span>${t ? esc(t) : '沒有標籤'} <span class="num">${n}</span></span></label>`).join('')}</div>
+        <p class="small muted">不選代表全部。選多個時，符合任一標籤的題目都會出現。</p></div></section>` : ''}
+      <section class="field"><h2>作答模式</h2><div class="stack">
+        <div class="modes">${radio('mode', 'practice', p.mode === 'practice', '練習模式', '作答後立刻看對錯與詳解')}${radio('mode', 'exam', p.mode === 'exam', '模擬考模式', '交卷後才公布對錯，可跳題與標記存疑')}</div>
+        ${p.mode === 'practice' ? toggle('confirmSingle', '單選與是非題也要按確認才判題')
+          : `<label class="inline">作答時間 <input class="input input--n" type="number" inputmode="numeric" min="0" max="600" step="1" data-in="minutes" data-fk="minutes" value="${p.minutes}"> 分鐘<span class="small muted">填 0 表示不限時</span></label>`}
+      </div></section>
+      <section class="field"><h2>出題方式</h2><div class="stack">
+        ${toggle('shuffleQ', '隨機排序題目')}
+        ${toggle('shuffleO', '打亂選項順序', '「以上皆是」這類選項會留在最後')}
+        <label class="inline">這次抽 <input class="input input--n" type="number" inputmode="numeric" min="1" step="1" placeholder="全部" data-in="count" data-fk="count" value="${esc(st.count)}"> 題<span class="small muted">留空表示全部，題目會隨機抽出</span></label>
+      </div></section>
+      <section class="field"><h2>錯題本</h2>${toggle('autoRemove', '從錯題本出題時，答對就移出錯題本', '答錯的題目會自動加入，並累計答錯次數')}</section>
+      <div class="start"><p id="summary">${summaryText()}</p><button class="btn btn--main" data-act="start" data-fk="start" ${currentPool().length ? '' : 'disabled'}>${p.mode === 'exam' ? '開始模擬考' : '開始練習'}</button></div>
+    </div></div>`;
+}
+function summaryText() {
+  const pool = currentPool(), n = drawCount(pool);
+  if (!pool.length) return '沒有符合條件的題目，請調整來源或標籤';
+  const time = S.prefs.mode === 'exam' ? (S.prefs.minutes ? `，限時 ${S.prefs.minutes} 分鐘` : '，不限時') : '';
+  return n === pool.length ? `共 <b class="num">${n}</b> 題${time}` : `從 <span class="num">${pool.length}</span> 題中抽 <b class="num">${n}</b> 題${time}`;
+}
+
+/* ---- 題庫管理 ---- */
+function viewBanks() {
+  const idx = Storage.getIndex() || { banks: [] };
+  const rows = idx.banks.map((b) => {
+    const rec = Storage.getRec(b.id), now = b.id === idx.activeId;
+    const btn = (act, label, cls = '') => `<button class="btn btn--small ${cls}" data-act="${act}" data-id="${esc(b.id)}" aria-label="${label}：${esc(b.title)}">${label}</button>`;
+    return `<article class="bank"><div><h2>${esc(b.title)}${now ? '<span class="now">使用中</span>' : ''}</h2>
+      <p class="small muted"><span class="num">${b.count}</span> 題，錯題 <span class="num">${Object.keys(rec.wrong).length}</span>，收藏 <span class="num">${rec.stars.size}</span></p></div>
+      <div class="btns">${now ? '' : btn('bankUse', '切換使用')}${btn('bankRename', '重新命名')}${btn('bankExport', '匯出')}${btn('bankDelete', '刪除', 'btn--danger')}</div></article>`;
+  }).join('');
+  return `<div class="narrow"><div class="page-head"><h1>題庫管理</h1><button class="btn btn--main" data-act="import">匯入題庫</button></div>
+    <div class="paper">${rows || '<div class="empty"><p>還沒有題庫。</p><div class="btns"><button class="btn" data-act="sample">載入範例題庫</button></div></div>'}</div>
+    <section class="paper backup"><h2>備份與還原</h2>
+      <p class="muted">資料只存在這個瀏覽器，目前約使用 <span class="num">${Storage.usedKB()}</span> KB。清除瀏覽資料前請先匯出備份，也可以用備份檔搬到其他裝置。備份包含所有題庫、錯題、收藏與測驗紀錄，不含作答到一半的進度。</p>
+      <div class="btns"><button class="btn" data-act="backup">匯出完整備份</button><button class="btn" data-act="restore">從備份還原</button></div></section></div>`;
+}
+
+/* ---- 測驗紀錄 ---- */
+const SOURCE_NAME = { wrong: '錯題本', star: '收藏', retry: '重練錯題' };
+const pct = (a, b) => (b ? Math.round(a / b * 1000) / 10 : 0);
+const when = (ms) => new Date(ms).toLocaleString('zh-TW', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+const tally = (items) => {
+  const right = items.filter((it) => it.correct === true).length, wrong = items.filter((it) => it.correct === false).length;
+  return { total: items.length, right, wrong, blank: items.length - right - wrong };
+};
+function viewHistory() {
+  const all = Storage.getAttempts();
+  const names = new Map((Storage.getIndex()?.banks || []).map((b) => [b.id, b.title]));
+  const nameOf = (a) => names.get(a.bankId) || a.bankTitle; // 題庫改名後顯示新名稱，刪除後顯示當時的名稱
+  const banks = new Map(all.map((a) => [a.bankId, nameOf(a)]));
+  if (!banks.has(S.histBank)) S.histBank = '';
+  const list = S.histBank ? all.filter((a) => a.bankId === S.histBank) : all;
+  const rows = list.map((a) => {
+    const t = tally(a.items), label = esc(when(a.at) + ' ' + nameOf(a));
+    return `<article class="bank hist"><p class="hist-score num">${Math.round(pct(t.right, t.total))}<small>分</small></p>
+      <div><h2>${esc(nameOf(a))}</h2><p class="small muted"><span class="num">${esc(when(a.at))}</span>，${a.mode === 'exam' ? '模擬考' : '練習'}${SOURCE_NAME[a.source] ? `（${SOURCE_NAME[a.source]}）` : ''}<br>
+        答對 <span class="num">${t.right}／${t.total}</span> 題${t.blank ? `，未作答 <span class="num">${t.blank}</span>` : ''}，用時 <span class="num">${clock(a.elapsedMs)}</span></p></div>
+      <div class="btns"><button class="btn btn--small" data-act="histOpen" data-id="${esc(a.id)}" aria-label="查看：${label}">查看</button><button class="btn btn--small btn--danger" data-act="histDelete" data-id="${esc(a.id)}" aria-label="刪除：${label}">刪除</button></div></article>`;
+  }).join('');
+  return `<div class="narrow"><div class="page-head"><h1>測驗紀錄</h1><div class="btns"><button class="btn" data-act="histImport">匯入紀錄</button><button class="btn" data-act="histExport" ${all.length ? '' : 'disabled'}>匯出全部紀錄</button></div></div>
+    ${banks.size > 1 ? `<label class="inline hist-filter">題庫 <select class="input" data-ch="histBank" data-fk="histBank"><option value="">全部（${all.length} 筆）</option>${[...banks].map(([id, name]) => `<option value="${esc(id)}" ${id === S.histBank ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select></label>` : ''}
+    <div class="paper">${rows || '<div class="empty"><h2>還沒有測驗紀錄</h2><p class="muted">做完一次練習或模擬考，成績與作答內容會自動記在這裡。</p></div>'}</div>
+    ${all.length ? '<div class="btns hist-foot"><button class="btn btn--plain btn--danger" data-act="histClear">清除全部紀錄</button></div>' : ''}</div>`;
+}
+/** 找出仍保有當時題目的題庫：先看原題庫，再看其他題庫（換裝置重新匯入後 id 會不同） */
+function matchBank(a) {
+  const ids = (Storage.getIndex()?.banks || []).map((b) => b.id).sort((x, y) => (y === a.bankId) - (x === a.bankId));
+  let best = { bank: null, byId: new Map() };
+  for (const id of ids) {
+    const bank = id === S.bank?.id ? S.bank : Storage.getBank(id);
+    if (!bank) continue;
+    const qs = new Map(bank.questions.map((q) => [q.id, q]));
+    const byId = new Map(a.items.filter((it) => {
+      const q = qs.get(it.qid);
+      return q && it.h === fingerprint(q) && it.order.length === q.options.length && q.options.every((o) => it.order.includes(o.id));
+    }).map((it) => [it.qid, qs.get(it.qid)]));
+    if (byId.size > best.byId.size) best = { bank, byId };
+    if (byId.size === a.items.length) break;
+  }
+  return best;
+}
+
+/* ---- 選項（作答頁與檢討頁共用） ---- */
+function optionList(q, it, { reveal, interactive }) {
+  const byId = new Map(q.options.map((o) => [o.id, o]));
+  return `<div class="opts" ${interactive ? `role="group" aria-label="選項"` : ''}>${it.order.map((id, i) => {
+    const o = byId.get(id), on = it.selected.includes(id);
+    let cls = on ? ' is-on' : '', mark = '';
+    if (reveal) {
+      if (o.isCorrect) { cls += ' is-ok'; mark = on ? '✓ 你的答案' : '✓ 正確答案'; }
+      else if (on) { cls = ' is-bad'; mark = '✗ 你的答案'; }
+    }
+    const inner = `<span class="bub">${letter(i)}</span><span class="txt">${esc(o.text)}</span><span class="mark">${mark}</span>`;
+    return interactive
+      ? `<button class="opt${cls}" data-act="opt" data-i="${i}" data-fk="opt-${i}" aria-pressed="${on}" ${reveal ? 'disabled' : ''}>${inner}</button>`
+      : `<div class="opt${cls}">${inner}</div>`;
+  }).join('')}</div>`;
+}
+const rightLetters = (q, it) => it.order.map((id, i) => (q.options.find((o) => o.id === id).isCorrect ? letter(i) : '')).filter(Boolean).join('、');
+const starBtn = (qid, act, extra = '', rec = S.rec) => {
+  const on = rec.stars.has(qid);
+  return `<button class="btn btn--plain btn--icon ${on ? 'is-star' : ''}" data-act="${act}" ${extra} aria-pressed="${on}" aria-label="收藏這題" title="${on ? '取消收藏' : '收藏'}">${ICON.star}</button>`;
+};
+
+/* ---- 答案卡 ---- */
+function answerCard(items, { current = -1, act, practice, graded }) {
+  return `<div class="card-scroll"><div class="grid">${items.map((it, i) => {
+    const show = graded || practice, done = practice ? it.submitted : it.selected.length > 0;
+    const state = show && it.correct === true ? 'ok' : show && it.correct === false ? 'bad' : done && !graded ? 'done' : '';
+    const say = { ok: '答對', bad: '答錯', done: '已作答', '': '未作答' }[state];
+    return `<button class="cell ${state} ${i === current ? 'cur' : ''} ${it.flagged ? 'flag' : ''}" data-act="${act}" data-i="${i}" data-fk="cell-${i}" ${i === current ? 'aria-current="true"' : ''} aria-label="第 ${i + 1} 題，${say}${it.flagged ? '，存疑' : ''}"><span class="bub">${i + 1}</span></button>`;
+  }).join('')}</div></div>`;
+}
+
+/* ---- 作答頁 ---- */
+function viewQuiz() {
+  const s = Engine.session, it = Engine.item, q = Engine.question, exam = s.mode === 'exam';
+  const reveal = it.submitted, n = s.items.length, missed = S.rec.wrong[q.id]?.count;
+  const next = exam ? (Engine.isLast ? '檢查並交卷' : '下一題')
+    : reveal ? (Engine.isLast ? '看結果' : '下一題')
+    : (q.type === 'multiple' || s.confirmSingle) ? '確認答案' : (Engine.isLast ? '看結果' : '下一題');
+  const needPick = next === '確認答案' && !it.selected.length;
+
+  return `<div class="quiz">
+    <div class="quiz-bar"><p class="pos num"><b>${s.index + 1}</b> / ${n} <span class="sr">題</span></p>
+      <span class="clock num" id="clock" role="timer" aria-label="${s.durationMs ? '剩餘時間' : '已用時間'}"></span>
+      <button class="btn btn--small" data-act="leave" data-fk="leave">離開</button></div>
+    <div>
+      <article class="paper q">
+        <div class="q-meta"><span class="kind">${TYPE_NAME[q.type]}</span>${q.tags.map((t) => `<span>${esc(t)}</span>`).join('')}${missed && (!exam) ? `<span>答錯過 <span class="num">${missed}</span> 次</span>` : ''}
+          <div class="q-tools">${exam ? `<button class="btn btn--small ${it.flagged ? 'is-flag' : 'btn--plain'}" data-act="flag" data-fk="flag" aria-pressed="${it.flagged}">${ICON.flag}${it.flagged ? '已標記存疑' : '標記存疑'}</button>` : ''}${starBtn(q.id, 'star', 'data-fk="star"')}</div></div>
+        <h1 class="q-text">${esc(q.question)}</h1>
+        ${optionList(q, it, { reveal, interactive: true })}
+        ${reveal ? feedback(q, it) : ''}
+        <div class="steps"><button class="btn" data-act="prev" data-fk="prev" ${s.index ? '' : 'disabled'}>上一題</button>
+          <button class="btn btn--main" data-act="advance" data-fk="advance" ${needPick ? 'disabled' : ''}>${next}</button></div>
+      </article>
+      <div class="keys" aria-hidden="true"><span><kbd>1</kbd>–<kbd>9</kbd> 或 <kbd>A</kbd>–<kbd>I</kbd> 選擇</span><span><kbd>Enter</kbd> ${exam ? '下一題' : '確認／下一題'}</span><span><kbd>←</kbd><kbd>→</kbd> 切換題目</span><span><kbd>S</kbd> 收藏</span></div>
+    </div>
+    <aside class="paper card ${S.cardOpen ? '' : 'is-closed'}" aria-label="答案卡">
+      <div class="card-head"><h2>答案卡</h2><span class="small muted">已作答 <span class="num">${Engine.answered}／${n}</span></span><button class="btn btn--small card-toggle" data-act="cardToggle" data-fk="cardToggle" aria-expanded="${S.cardOpen}">${S.cardOpen ? '收合' : '展開'}</button></div>
+      <div class="card-body">${answerCard(s.items, { current: s.index, act: 'jump', practice: !exam })}
+        <div class="legend">${exam ? '<span><i class="done"></i>已作答</span><span><i></i>未作答</span><span><i class="flag"></i>存疑</span>' : '<span><i class="ok"></i>答對</span><span><i class="bad"></i>答錯</span><span><i></i>未作答</span>'}</div></div>
+      <div class="btns"><button class="btn" data-act="submitAll" data-fk="submitAll">${exam ? '交卷' : '結束練習'}</button></div>
+    </aside></div>`;
+}
+function feedback(q, it) {
+  const cls = it.correct ? 'ok' : it.correct === false ? 'bad' : '';
+  const head = it.correct ? '答對了' : `${it.correct === false ? '答錯了' : '未作答'}，正確答案是 ${rightLetters(q, it)}`;
+  return `<div class="fb ${cls}" id="fb"><b>${head}</b>${q.explanation ? `<p>${esc(q.explanation)}</p>` : ''}</div>`;
+}
+function updateClock() {
+  const el = $('#clock'), s = Engine.session;
+  if (!el || !s) return;
+  const left = s.durationMs - Engine.elapsed;
+  el.textContent = s.durationMs ? clock(Math.ceil(left / 1000) * 1000) : clock(Engine.elapsed);
+  el.classList.toggle('is-low', !!s.durationMs && left <= 60000);
+}
+
+/* ---- 結算頁 ---- */
+/** 本次錯題：答錯的題目；模擬考另外包含未作答的題目（練習提早結束時，沒做到的不算錯） */
+const missedItem = (it) => it.correct === false || (it.correct === null && S.result.mode === 'exam');
+function viewResult() {
+  const r = S.result, { byId, past } = r, done = r.right + r.wrong;
+  const lists = { all: r.items, wrong: r.items.filter(missedItem), star: r.items.filter((it) => byId.has(it.qid) && r.rec.stars.has(it.qid)) };
+  const canRetry = lists.wrong.some((it) => byId.has(it.qid)), lost = r.items.filter((it) => !byId.has(it.qid)).length;
+  const tab = (v, label) => `<button class="tab" role="tab" data-act="filter" data-v="${v}" data-fk="f-${v}" aria-selected="${S.filter === v}">${label} <span class="num">${lists[v].length}</span></button>`;
+  const empty = { wrong: '這次沒有錯題。', star: '這次的題目都沒有收藏。點題目右上角的星號就能加入。', all: '' }[S.filter];
+  return `<div class="result">
+      <section class="paper score"><h1>${esc(r.bank?.title || past.bankTitle)}，${r.mode === 'exam' ? '模擬考' : '練習'}結果${past ? `<br><span class="small">${esc(when(past.at))}</span>` : ''}</h1>
+        <p class="big num">${Math.round(pct(r.right, r.total))}<small>分</small></p>
+        <dl class="facts"><div><dt>答對率（已作答）</dt><dd class="num">${pct(r.right, done)}%</dd></div><div><dt>答對</dt><dd class="num">${r.right} 題</dd></div><div><dt>答錯</dt><dd class="num">${r.wrong} 題</dd></div>
+          ${r.blank ? `<div><dt>未作答</dt><dd class="num">${r.blank} 題</dd></div>` : ''}<div><dt>作答耗時</dt><dd class="num">${clock(r.elapsedMs)}</dd></div></dl>
+        <div class="btns"><button class="btn btn--main" data-act="retry" ${canRetry ? '' : 'disabled'}>重練本次錯題</button>${past ? '<button class="btn" data-act="nav" data-view="history">返回測驗紀錄</button>' : '<button class="btn" data-act="nav" data-view="setup">返回設定頁</button>'}</div></section>
+      <aside class="paper card" aria-label="答案卡"><div class="card-head"><h2>答案卡</h2></div>${answerCard(r.items, { act: 'toReview', graded: true })}
+        <div class="legend"><span><i class="ok"></i>答對</span><span><i class="bad"></i>答錯</span>${r.blank ? '<span><i></i>未作答</span>' : ''}</div></aside>
+    </div>
+    ${lost ? `<div class="notice"><p>${lost === r.items.length ? '找不到這次作答的題庫，或題目已經修改，只能查看成績與對錯。匯入原本的題庫後就能看到題目。' : `有 ${lost} 題已從題庫刪除或修改，無法顯示內容。`}</p></div>` : ''}
+    ${lost === r.items.length ? '' : `<div class="review-head"><h2>題目檢討</h2><div role="tablist" aria-label="篩選">${tab('all', '全部題目')}${tab('wrong', '只看錯題')}${tab('star', '只看收藏')}</div></div>
+    <div class="review">${lists[S.filter].map((it) => {
+      const q = byId.get(it.qid), i = r.items.indexOf(it), w = q && r.rec.wrong[q.id];
+      if (!q) return `<article class="paper q" id="rv-${i}"><div class="q-meta"><span class="num">第 ${i + 1} 題</span><span class="verdict ${it.correct ? 'ok' : 'bad'}">${it.correct ? '答對' : it.correct === false ? '答錯' : '未作答'}</span><span>題目已刪除或修改</span></div></article>`;
+      return `<article class="paper q" id="rv-${i}"><div class="q-meta"><span class="num">第 ${i + 1} 題</span><span class="verdict ${it.correct ? 'ok' : 'bad'}">${it.correct ? '答對' : it.correct === false ? '答錯' : '未作答'}</span><span class="kind">${TYPE_NAME[q.type]}</span>${q.tags.map((t) => `<span>${esc(t)}</span>`).join('')}
+        <div class="q-tools">${w ? `<button class="btn btn--plain btn--small" data-act="unwrong" data-i="${i}" title="累計答錯 ${w.count} 次">移出錯題本（錯 ${w.count} 次）</button>` : ''}${starBtn(q.id, 'starReview', `data-i="${i}" data-fk="rs-${i}"`, r.rec)}</div></div>
+        <h3 class="q-text">${esc(q.question)}</h3>${optionList(q, it, { reveal: true, interactive: false })}${feedback(q, it)}</article>`;
+    }).join('') || `<div class="paper empty"><p>${empty}</p></div>`}</div>`}`;
+}
+
+/* ==================== 流程 ==================== */
+/** 顯示接續進度的詢問；關閉視窗視為稍後再決定，進度會保留在設定頁 */
+async function askResume() {
+  const s = pendingProgress();
+  if (!s) return;
+  const v = await Modal.open({ title: '上次還沒做完，要接著做嗎？', body: `<p>${esc(progressText(s))}</p><p class="small muted">重新開始會捨棄這份進度，已記錄的錯題與收藏會保留。</p>`,
+    actions: [{ label: '重新開始', value: 'new' }, { label: '接續上次進度', value: 'resume', kind: 'main', focus: true }] });
+  if (v === 'resume') resume();
+  else if (v === 'new') { Storage.clearProgress(S.bank.id); render(); }
+}
+function resume() {
+  const s = pendingProgress();
+  if (!s) { toast('找不到可接續的進度', true); render(); return; }
+  Engine.load(S.bank, s);
+  enterQuiz();
+}
+function enterQuiz() { S.cardOpen = false; go('quiz'); }
+
+/** 題庫有未完成進度時，先確認是否放棄 */
+async function mayReplace(bank) {
+  return !pendingProgress(bank) || Modal.confirm('要放棄未完成的進度嗎？', '這份題庫有一份還沒做完的進度，開始新的作答會取代它。', '開始新的作答');
+}
+async function startQuiz() {
+  const pool = currentPool();
+  if (!pool.length) return;
+  if (!(await mayReplace(S.bank))) return;
+  const p = S.prefs;
+  Engine.start(S.bank, QuizEngine.draw(pool, drawCount(pool), p.shuffleQ), { ...p, source: S.setup.source });
+  enterQuiz();
+}
+
+/** 主要按鈕與 Enter／Space：確認答案，或前往下一題 */
+function advance() {
+  const s = Engine.session, it = Engine.item, q = Engine.question;
+  if (s.mode === 'practice' && !it.submitted) {
+    if (Engine.submit()) { afterGrade(); return; }
+    if (q.type === 'multiple' || s.confirmSingle) { toast('請先選擇答案'); return; }
+  }
+  if (Engine.isLast) requestSubmit(); else move(1);
+}
+function move(step) { if (Engine.go(Engine.session.index + step)) showQuestion(); }
+function showQuestion() {
+  render({ keepFocus: S.keyboard });
+  const top = $('.quiz').getBoundingClientRect().top;
+  if (top < 0) window.scrollBy(0, top - 8);
+  announce(`第 ${Engine.session.index + 1} 題`);
+}
+function choose(pos) {
+  const was = Engine.item.submitted;
+  if (!Engine.selectAt(pos)) return;
+  if (!was && Engine.item.submitted) afterGrade(); else render({ keepFocus: S.keyboard });
+}
+function afterGrade() {
+  render({ keepFocus: S.keyboard });
+  // 判題後選項會停用，把鍵盤焦點移到下一步
+  if (S.keyboard) $('[data-act="advance"]')?.focus({ preventScroll: true });
+  $('#fb')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  announce($('#fb')?.textContent || '');
+}
+
+async function requestSubmit() {
+  const s = Engine.session, exam = s.mode === 'exam';
+  const blank = s.items.length - Engine.answered, flagged = s.items.filter((it) => it.flagged).length;
+  if (exam || blank) {
+    const lines = [blank ? `還有 ${blank} 題沒有作答，未作答不計分。` : '所有題目都作答了。'];
+    if (flagged) lines.push(`有 ${flagged} 題標記存疑。`);
+    if (exam) lines.push('交卷後就不能再修改答案。');
+    const ok = await Modal.confirm(exam ? '確定要交卷嗎？' : '要結束練習嗎？', lines.join('\n'), exam ? '交卷' : '結束練習');
+    if (!ok || Engine.session !== s) return; // 等待期間可能已因時間到而交卷
+  }
+  finishQuiz(false);
+}
+function finishQuiz(timeUp) {
+  const bankId = S.bank.id, r = Engine.finish();
+  if (!r) return;
+  Storage.clearProgress(bankId);
+  Modal.closeAll();
+  S.result = { ...r, bank: S.bank, rec: S.rec, byId: new Map(S.bank.questions.map((q) => [q.id, q])) };
+  S.filter = 'all';
+  // 練習一題都沒答就結束時不留紀錄
+  if (r.mode === 'exam' || r.right + r.wrong) Storage.saveAttempt(toAttempt(S.result));
+  go('result');
+  if (timeUp) toast('時間到，已自動交卷');
+}
+
+/** 把結果轉成可存檔的測驗紀錄 */
+function toAttempt(r) {
+  return {
+    id: uid('h_'), at: Date.now(), bankId: r.bank.id, bankTitle: r.bank.title, mode: r.mode, source: r.source, elapsedMs: r.elapsedMs, durationMs: r.durationMs,
+    items: r.items.map((it) => ({ qid: it.qid, h: fingerprint(r.byId.get(it.qid)), order: it.order, selected: it.selected, correct: it.correct, ...(it.flagged && { flagged: true }) })),
+  };
+}
+async function importHistoryFlow() {
+  const file = await pickFile('.json,application/json');
+  if (!file) return;
+  let data;
+  try { data = JSON.parse((await readFile(file)).replace(/^\uFEFF/, '')); } catch { toast('無法讀取這個檔案，內容不是有效的 JSON', true); return; }
+  if (Storage.isBackup(data)) { toast('這是完整備份檔，請到「題庫管理」還原', true); return; }
+  if (!Storage.isHistory(data)) { toast('這不是測驗紀錄檔', true); return; }
+  const r = Storage.importHistory(data);
+  render();
+  if (!r.ok) return; // 空間不足的訊息由 Storage.onError 顯示
+  const notes = [r.same && `${r.same} 筆已經存在`, r.invalid && `${r.invalid} 筆格式有誤`].filter(Boolean).join('，');
+  toast(`已匯入 ${r.added} 筆紀錄${notes ? `，略過 ${notes}` : ''}`, !!r.invalid);
+}
+
+async function leaveQuiz() {
+  const s = Engine.session;
+  const v = await Modal.open({ title: '要離開作答嗎？', body: `<p>進度已自動存檔${s.durationMs ? '，離開期間會暫停計時' : ''}，之後可以接著做。</p>`,
+    actions: [{ label: '放棄這次作答', value: 'drop', kind: 'danger' }, { label: '繼續作答', value: 'stay' }, { label: '保留進度並離開', value: 'keep', kind: 'main', focus: true }] });
+  if (Engine.session !== s || (v !== 'keep' && v !== 'drop')) return;
+  const bankId = S.bank.id;
+  Engine.leave(v === 'keep');
+  if (v === 'drop') Storage.clearProgress(bankId);
+  go('setup');
+}
+
+/* ---- 還原備份 ---- */
+function pickFile(accept) {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file'; input.accept = accept;
+    input.onchange = () => resolve(input.files[0] || null);
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+}
+async function restoreFlow(data) {
+  if (!data) {
+    const file = await pickFile('.json,application/json');
+    if (!file) return;
+    try { data = JSON.parse((await readFile(file)).replace(/^\uFEFF/, '')); } catch { toast('無法讀取這個檔案，內容不是有效的 JSON', true); return; }
+    if (!Storage.isBackup(data)) { toast(Storage.isHistory(data) ? '這是測驗紀錄檔，請到「測驗紀錄」頁匯入' : '這不是完整備份檔。單一題庫請用「匯入題庫」', true); return; }
+  }
+  const made = new Date(data.exportedAt);
+  const mode = await Modal.open({ title: `還原 ${data.banks.length} 份題庫`,
+    body: `<p>${isNaN(made) ? '' : `備份時間：${esc(made.toLocaleString('zh-TW'))}。`}${Array.isArray(data.history) ? `包含 ${data.history.length} 筆測驗紀錄。` : '這份備份沒有測驗紀錄，現有的測驗紀錄會保留。'}</p><ul><li><b>合併</b>：保留現有題庫。兩邊都有的同一份題庫，會改成備份的內容與紀錄。</li><li><b>全部取代</b>：刪除目前所有題庫與紀錄，再還原備份。無法復原。</li></ul>`,
+    actions: [{ label: '取消', value: '' }, { label: '全部取代', value: 'replace', kind: 'danger' }, { label: '合併', value: 'merge', kind: 'main', focus: true }] });
+  if (!mode) return;
+  const r = Storage.restore(data, mode);
+  openBank(Storage.getIndex()?.activeId);
+  go('banks');
+  if (r.ok && !r.problems.length) toast(`已還原 ${r.count} 份題庫${r.history ? `與 ${r.history} 筆測驗紀錄` : ''}`);
+  else Modal.open({ title: r.ok ? `已還原 ${r.count} 份題庫，部分內容略過` : '沒有還原', body: `<ul>${r.problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>`, actions: [{ label: '知道了', value: 'ok', kind: 'main' }] });
+}
+
+/* ---- 匯入對話框 ---- */
+function importDialog() {
+  const body = `
+    <div class="tabs" role="tablist"><button type="button" class="tab" role="tab" data-tab="json">JSON</button><button type="button" class="tab" role="tab" data-tab="sheet">試算表貼上</button></div>
+    <div class="drop"><button type="button" class="btn" data-x="file">選擇檔案</button><span class="muted" id="dropHint"></span></div>
+    <label><span class="sr">題庫內容</span><textarea class="input" id="impText" spellcheck="false"></textarea></label>
+    <div id="sheetHelp"><details><summary>欄位順序與填寫方式</summary>
+      <table class="cols"><tr><th>題目</th><td>必填，可以在儲存格內換行</td></tr><tr><th>題型</th><td>single、multiple、boolean，或留空自動判斷</td></tr><tr><th>選項A～選項D</th><td>至少填兩個，用不到的留空</td></tr><tr><th>答案</th><td>選項字母，例如 B；多選寫 A,C 或 AC</td></tr><tr><th>詳解</th><td>可留空</td></tr><tr><th>標籤</th><td>可留空，多個標籤用逗號或分號分隔</td></tr></table>
+      <p class="small muted">第一列是標題時會自動跳過。自動判斷題型時，答案有兩個以上是多選，只有兩個選項是是非題，其餘是單選。需要更多選項時，在標題列加上「選項E」到「選項I」即可。</p></details>
+      <button type="button" class="btn btn--small" data-x="csv">下載範本 CSV</button></div>
+    <div id="impReport" aria-live="polite"></div>
+    <label class="form-row"><span>題庫名稱</span><input class="input" id="impTitle" maxlength="80" autocomplete="off"></label>
+    <div class="helper"><p class="small muted">手上只有講義、PDF 或筆記？複製提示詞貼給任何 AI，再附上教材，就能得到可直接匯入的 JSON。</p><button type="button" class="btn" data-x="prompt">複製 AI 轉檔 Prompt</button></div>`;
+
+  return Modal.open({ title: '匯入題庫', wide: true, body, actions: [{ label: '取消', value: '' }], onMount(d, done) {
+    const st = { tab: 'json', text: { json: '', sheet: '' }, fileName: '', result: null, timer: 0 };
+    const area = $('#impText', d), titleBox = $('#impTitle', d), report = $('#impReport', d), drop = $('.drop', d);
+    const ok = document.createElement('button');
+    ok.type = 'button'; ok.className = 'btn btn--main';
+    $('.dlg-foot', d).append(ok);
+
+    const setTab = (tab) => {
+      st.text[st.tab] = area.value;
+      st.tab = tab;
+      $$('[data-tab]', d).forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === tab));
+      area.value = st.text[tab];
+      area.placeholder = tab === 'json' ? '在這裡貼上 JSON' : '在 Excel 或 Google 試算表選取整張表、複製，然後貼到這裡';
+      $('#dropHint', d).textContent = tab === 'json' ? '或把 .json 檔拖放到這個視窗' : '或把 .csv 檔拖放到這個視窗';
+      $('#sheetHelp', d).hidden = tab !== 'sheet';
+      check();
+    };
+    const check = () => {
+      clearTimeout(st.timer);
+      const text = area.value;
+      const r = st.result = !text.trim() ? null : st.tab === 'json' ? Parser.parseJSON(text) : Parser.parseSheet(text);
+      titleBox.placeholder = r?.title || st.fileName || '未命名題庫';
+      ok.disabled = !r || (!r.questions.length && !r.backup);
+      const n = r?.questions.length || 0, skipped = r ? r.total - n : 0;
+      ok.textContent = r?.backup ? '改用還原備份' : skipped && n ? `略過有誤的 ${skipped} 題，匯入 ${n} 題` : n ? `匯入 ${n} 題` : '匯入';
+      if (!r) { report.innerHTML = ''; return; }
+      const kinds = Object.keys(TYPE_NAME).map((t) => [TYPE_NAME[t], r.questions.filter((q) => q.type === t).length]).filter(([, c]) => c).map(([name, c]) => `${name} ${c}`).join('，');
+      const cap = 200, list = [...r.errors.map((m) => ['e', m]), ...r.warnings.map((m) => ['w', m])];
+      report.innerHTML = `<div class="report ${r.errors.length ? 'bad' : ''}"><b>${n ? `可以匯入 ${n} 題（${kinds}）${skipped ? `，${skipped} 題有誤` : ''}` : r.backup ? '偵測到完整備份檔' : '無法匯入'}</b>
+        ${list.length ? `<ul>${list.slice(0, cap).map(([c, m]) => `<li class="${c}">${esc(m)}</li>`).join('')}${list.length > cap ? `<li>還有 ${list.length - cap} 則訊息</li>` : ''}</ul>` : ''}</div>`;
+    };
+    const takeFile = async (file) => {
+      if (!file) return;
+      if (/\.(xlsx?|ods|numbers)$/i.test(file.name)) { toast('無法直接讀取試算表檔案，請開啟後複製貼上，或另存成 CSV', true); setTab('sheet'); return; }
+      let text;
+      try { text = await readFile(file); } catch (e) { toast('無法讀取檔案：' + e.message, true); return; }
+      setTab(/\.(csv|tsv|txt)$/i.test(file.name) && !/^\s*[{[]/.test(text) ? 'sheet' : 'json');
+      st.fileName = file.name.replace(/\.[^.]+$/, '');
+      area.value = text;
+      check();
+    };
+
+    area.addEventListener('input', () => { clearTimeout(st.timer); st.timer = setTimeout(check, 200); });
+    d.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('is-over'); });
+    d.addEventListener('dragleave', (e) => { if (!d.contains(e.relatedTarget)) drop.classList.remove('is-over'); });
+    d.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('is-over'); takeFile(e.dataTransfer.files[0]); });
+    d.addEventListener('close', () => clearTimeout(st.timer));
+    d.addEventListener('click', async (e) => {
+      const tab = e.target.closest('[data-tab]'), x = e.target.closest('[data-x]')?.dataset.x;
+      if (tab) setTab(tab.dataset.tab);
+      if (x === 'file') takeFile(await pickFile(st.tab === 'json' ? '.json,application/json' : '.csv,.tsv,.txt'));
+      if (x === 'csv') download('題庫範本.csv', CSV_TEMPLATE, 'text/csv;charset=utf-8');
+      if (x === 'prompt') copyOrShow(AI_PROMPT, '已複製提示詞，貼給 AI 後接著附上教材');
+    });
+    ok.addEventListener('click', () => {
+      check(); // 確保以最新內容為準
+      const r = st.result;
+      if (r?.backup) { done(null); restoreFlow(r.backup); return; }
+      if (!r?.questions.length) return;
+      const id = Storage.addBank({ title: titleBox.value.trim() || r.title || st.fileName || '未命名題庫', questions: r.questions });
+      if (!id) return; // 失敗訊息由 Storage.onError 顯示，視窗保留內容
+      done(null);
+      openBank(id);
+      go('setup');
+      toast(`已匯入 ${r.questions.length} 題`);
+    });
+    setTab('json');
+    area.focus();
+  } });
+}
+
+/* ==================== 事件 ==================== */
+const bankTitle = (id) => Storage.getIndex()?.banks.find((b) => b.id === id)?.title || '';
+const reviewItem = (b) => S.result.items[Number(b.dataset.i)];
+
+/** 點擊動作，對應 HTML 的 data-act */
+const ACTIONS = {
+  nav: (b) => go(b.dataset.view),
+  theme() {
+    S.prefs.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = S.prefs.theme;
+    savePrefs(); renderTop(); $('[data-act="theme"]').focus({ preventScroll: true });
+  },
+  import: () => importDialog(),
+  sample() { const id = Storage.addBank(SAMPLE); if (id) { openBank(id); go('setup'); } },
+
+  bankUse(b) { Storage.setActive(b.dataset.id); openBank(b.dataset.id); go('setup'); askResume(); },
+  async bankRename(b) {
+    const id = b.dataset.id; let input;
+    const v = await Modal.open({ title: '重新命名題庫', body: `<label class="form-row"><span>題庫名稱</span><input class="input" maxlength="80" value="${esc(bankTitle(id))}"></label>`,
+      actions: [{ label: '取消', value: '' }, { label: '儲存名稱', value: 'ok', kind: 'main' }],
+      onMount(d, done) { input = $('input', d); input.select(); input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done('ok'); } }); } });
+    const title = input.value.trim();
+    if (v !== 'ok') return;
+    if (!title) { toast('名稱不能空白', true); return; }
+    if (Storage.renameBank(id, title) && S.bank?.id === id) S.bank.title = title;
+    render();
+  },
+  bankExport(b) {
+    const bank = Storage.getBank(b.dataset.id);
+    if (!bank) { toast('這份題庫的資料已損毀，無法匯出', true); return; }
+    download(safeName(bank.title) + '.json', JSON.stringify({ title: bank.title, questions: bank.questions }, null, 2), 'application/json');
+  },
+  async bankDelete(b) {
+    const id = b.dataset.id;
+    if (!(await Modal.confirm(`刪除「${bankTitle(id)}」？`, '題目、錯題與收藏紀錄都會一起刪除，無法復原。\n測驗紀錄會保留成績，但不能再查看題目內容。', '刪除題庫', 'danger'))) return;
+    Storage.deleteBank(id);
+    openBank(Storage.getIndex()?.activeId);
+    render();
+    toast('已刪除題庫');
+  },
+  backup() {
+    const { data, broken } = Storage.exportAll();
+    if (!data.banks.length) { toast('沒有可以備份的題庫', true); return; }
+    download(`刷題卡備份-${stamp()}.json`, JSON.stringify(data, null, 2), 'application/json');
+    toast(broken.length ? `已匯出備份，但 ${broken.length} 份損毀的題庫沒有包含在內` : `已匯出 ${data.banks.length} 份題庫`, !!broken.length);
+  },
+  restore: () => restoreFlow(),
+
+  histOpen(b) {
+    const a = Storage.getAttempts().find((x) => x.id === b.dataset.id);
+    if (!a) { render(); return; }
+    const { bank, byId } = matchBank(a);
+    S.result = { ...tally(a.items), mode: a.mode, items: a.items, elapsedMs: a.elapsedMs, bank, byId, past: a,
+      rec: bank && bank === S.bank ? S.rec : bank ? Storage.getRec(bank.id) : { wrong: Object.create(null), stars: new Set() } };
+    S.filter = 'all';
+    go('result');
+  },
+  async histDelete(b) {
+    if (!(await Modal.confirm('刪除這筆測驗紀錄？', '刪除後無法復原。錯題本與收藏不受影響。', '刪除紀錄', 'danger'))) return;
+    Storage.deleteAttempt(b.dataset.id);
+    render();
+    toast('已刪除紀錄');
+  },
+  async histClear() {
+    const all = Storage.getAttempts();
+    if (!(await Modal.confirm(`清除全部 ${all.length} 筆測驗紀錄？`, '所有題庫的測驗紀錄都會刪除，無法復原。需要保留的話，請先匯出。錯題本與收藏不受影響。', '清除全部紀錄', 'danger'))) return;
+    all.forEach((a) => Storage.deleteAttempt(a.id));
+    render();
+    toast('已清除全部紀錄');
+  },
+  histExport() {
+    const data = Storage.exportHistory();
+    download(`測驗紀錄-${stamp()}.json`, JSON.stringify(data, null, 2), 'application/json');
+    toast(`已匯出 ${data.records.length} 筆紀錄`);
+  },
+  histImport: () => importHistoryFlow(),
+
+  start: () => startQuiz(),
+  resume: () => resume(),
+  opt: (b) => choose(Number(b.dataset.i)),
+  advance: () => advance(),
+  prev: () => move(-1),
+  jump(b) { if (Engine.go(Number(b.dataset.i))) showQuestion(); },
+  flag() { Engine.toggleFlag(); render({ keepFocus: S.keyboard }); },
+  star() { toggleStar(Engine.item.qid); render({ keepFocus: S.keyboard }); },
+  cardToggle() { S.cardOpen = !S.cardOpen; render(); },
+  submitAll: () => requestSubmit(),
+  leave: () => leaveQuiz(),
+
+  filter(b) { S.filter = b.dataset.v; render(); },
+  toReview(b) {
+    if (!$('#rv-' + b.dataset.i)) { S.filter = 'all'; render(); }
+    $('#rv-' + b.dataset.i)?.scrollIntoView({ behavior: 'smooth' });
+  },
+  starReview(b) { toggleStar(reviewItem(b).qid, S.result.rec, S.result.bank.id); render(); },
+  unwrong(b) { const { rec, bank } = S.result; delete rec.wrong[reviewItem(b).qid]; Storage.saveRec(bank.id, rec); render(); toast('已移出錯題本'); },
+  async retry() {
+    const { items, byId, bank } = S.result;
+    const ids = new Set(items.filter((it) => missedItem(it) && byId.has(it.qid)).map((it) => it.qid));
+    if (!ids.size || !(await mayReplace(bank))) return;
+    if (S.bank?.id !== bank.id) { Storage.setActive(bank.id); openBank(bank.id); } // 回顧的可能是其他題庫
+    const qs = S.bank.questions.filter((q) => ids.has(q.id));
+    Engine.start(S.bank, QuizEngine.draw(qs, 0, S.prefs.shuffleQ), { ...S.prefs, mode: 'practice', source: 'retry' });
+    enterQuiz();
+  },
+};
+
+/** 設定欄位變更，對應 data-ch */
+const CHANGES = {
+  bank(el) { Storage.setActive(el.value); openBank(el.value); render(); askResume(); },
+  histBank(el) { S.histBank = el.value; render(); },
+  source(el) { S.setup.source = el.value; render(); },
+  tag(el) { const t = el.dataset.tag; if (el.checked) S.setup.tags.add(t); else S.setup.tags.delete(t); render(); },
+  mode(el) { S.prefs.mode = el.value; savePrefs(); render(); },
+  pref(el) { S.prefs[el.dataset.key] = el.checked; savePrefs(); render(); },
+};
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest?.('[data-act]');
+  if (b && !b.disabled) ACTIONS[b.dataset.act]?.(b);
+});
+document.addEventListener('change', (e) => {
+  const el = e.target;
+  if (el.dataset?.ch) CHANGES[el.dataset.ch]?.(el);
+  // 數字欄只整理顯示值而不重繪，否則會吃掉緊接著對按鈕的點擊
+  if (el.dataset?.in === 'minutes') el.value = S.prefs.minutes;
+  if (el.dataset?.in === 'count') { const n = Math.floor(Number(el.value)); el.value = S.setup.count = n > 0 ? String(Math.min(n, Math.max(1, currentPool().length))) : ''; }
+});
+document.addEventListener('input', (e) => {
+  const key = e.target.dataset?.in;
+  if (!key) return;
+  if (key === 'minutes') { S.prefs.minutes = cleanMinutes(e.target.value); savePrefs(); } else S.setup.count = e.target.value;
+  $('#summary').innerHTML = summaryText();
+});
+document.addEventListener('pointerdown', () => { S.keyboard = false; }, true);
+
+/* ---- 鍵盤快捷鍵 ---- */
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab') S.keyboard = true;
+  if (S.view !== 'quiz' || !Engine.session || Modal.isOpen) return;
+  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target instanceof Element ? e.target : document.body;
+  if (t.closest('input, textarea, select, [contenteditable]')) return;
+
+  // 選項：對應畫面上的順序。中文輸入法開啟時 e.key 可能不是字母，改用 e.code 判斷
+  const typed = /^[1-9a-z]$/i.test(e.key) ? e.key.toUpperCase() : (/^(?:Digit|Numpad|Key)([1-9A-Z])$/.exec(e.code) || [])[1];
+  if (typed) {
+    const pos = /\d/.test(typed) ? Number(typed) - 1 : typed.charCodeAt(0) - 65;
+    if (typed === 'S') { e.preventDefault(); if (!e.repeat) ACTIONS.star(); } else if (pos < 9) { e.preventDefault(); if (!e.repeat) choose(pos); }
+    return;
+  }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); move(e.key === 'ArrowLeft' ? -1 : 1); return; }
+  if (e.key === 'Enter' || e.key === ' ') {
+    // 用 Tab 移到其他按鈕、或移到尚未選取的選項時，保留按鈕原本的行為
+    const btn = t.closest('button');
+    if (S.keyboard && btn && !(btn.dataset.act === 'opt' && btn.getAttribute('aria-pressed') === 'true')) return;
+    e.preventDefault();
+    btn?.blur();
+    if (!e.repeat) advance();
+  }
+});
+
+// 檔案沒有拖到匯入視窗時，避免瀏覽器直接開啟檔案而離開頁面
+['dragover', 'drop'].forEach((n) => window.addEventListener(n, (e) => { if (!e.defaultPrevented) e.preventDefault(); }));
+// 關閉或切到背景時存下最新進度
+window.addEventListener('pagehide', () => Engine.save());
+document.addEventListener('visibilitychange', () => { if (document.hidden) Engine.save(); });
+
+/* ==================== 啟動 ==================== */
+function boot() {
+  Storage.onError = (msg) => toast(msg, true);
+  S.prefs = loadPrefs();
+  if (!Storage.getIndex()) Storage.addBank(SAMPLE); // 首次使用
+  openBank(Storage.getIndex()?.activeId);
+  render();
+  if (!Storage.persistent) toast('瀏覽器封鎖了儲存空間，關閉頁面後資料不會保留', true);
+  askResume();
+}
+try { boot(); } catch (e) {
+  console.error(e);
+  $('#app').innerHTML = '<div class="narrow paper empty"><h1>無法啟動</h1><p class="muted">讀取資料時發生錯誤，請重新整理頁面。若仍無法使用，請更新瀏覽器版本。</p></div>';
+}
+
+// 供開發者工具除錯用
+window.QuizApp = { Storage, Parser, QuizEngine, Engine, state: S };
+})();
+</script>
+</body>
+</html>
